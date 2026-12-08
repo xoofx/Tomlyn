@@ -85,14 +85,15 @@ public class SerializationTests
         Assert.That(TomlFormatHelper.ToString(long.MinValue, displayKind), Is.EqualTo("-9223372036854775808"));
     }
 
-    [TestCase(TomlPropertyDisplayKind.IntegerHexadecimal)]
-    [TestCase(TomlPropertyDisplayKind.IntegerOctal)]
-    [TestCase(TomlPropertyDisplayKind.IntegerBinary)]
-    public void TestFormatHelperMaxIntegerRoundtrips(TomlPropertyDisplayKind displayKind)
+    [TestCase(TomlPropertyDisplayKind.IntegerHexadecimal, "0x")]
+    [TestCase(TomlPropertyDisplayKind.IntegerOctal, "0o")]
+    [TestCase(TomlPropertyDisplayKind.IntegerBinary, "0b")]
+    public void TestFormatHelperMaxIntegerRoundtrips(TomlPropertyDisplayKind displayKind, string prefix)
     {
-        var toml = $"property = {TomlFormatHelper.ToString((ulong)long.MaxValue, displayKind)}";
-        var result = TomlSerializer.Deserialize<TomlTable>(toml)!;
+        var literal = TomlFormatHelper.ToString((ulong)long.MaxValue, displayKind);
+        var result = TomlSerializer.Deserialize<TomlTable>($"property = {literal}")!;
 
+        Assert.That(literal, Does.StartWith(prefix));
         Assert.That(result["property"], Is.EqualTo(long.MaxValue));
     }
 
