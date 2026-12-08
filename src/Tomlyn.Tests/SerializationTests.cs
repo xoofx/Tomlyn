@@ -74,6 +74,35 @@ public class SerializationTests
         Assert.That(result["property"], Is.EqualTo(value));
     }
 
+    [TestCase(TomlPropertyDisplayKind.IntegerHexadecimal)]
+    [TestCase(TomlPropertyDisplayKind.IntegerOctal)]
+    [TestCase(TomlPropertyDisplayKind.IntegerBinary)]
+    public void TestFormatHelperNegativeIntegerIsWrittenAsDecimal(TomlPropertyDisplayKind displayKind)
+    {
+        Assert.That(TomlFormatHelper.ToString(sbyte.MinValue, displayKind), Is.EqualTo("-128"));
+        Assert.That(TomlFormatHelper.ToString(short.MinValue, displayKind), Is.EqualTo("-32768"));
+        Assert.That(TomlFormatHelper.ToString(-1, displayKind), Is.EqualTo("-1"));
+        Assert.That(TomlFormatHelper.ToString(long.MinValue, displayKind), Is.EqualTo("-9223372036854775808"));
+    }
+
+    [TestCase(TomlPropertyDisplayKind.IntegerHexadecimal)]
+    [TestCase(TomlPropertyDisplayKind.IntegerOctal)]
+    [TestCase(TomlPropertyDisplayKind.IntegerBinary)]
+    public void TestFormatHelperMaxIntegerRoundtrips(TomlPropertyDisplayKind displayKind)
+    {
+        var toml = $"property = {TomlFormatHelper.ToString((ulong)long.MaxValue, displayKind)}";
+        var result = TomlSerializer.Deserialize<TomlTable>(toml)!;
+
+        Assert.That(result["property"], Is.EqualTo(long.MaxValue));
+    }
+
+    [TestCase(TomlPropertyDisplayKind.Default)]
+    [TestCase(TomlPropertyDisplayKind.IntegerHexadecimal)]
+    public void TestFormatHelperUInt64AboveInt64RangeThrows(TomlPropertyDisplayKind displayKind)
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() => TomlFormatHelper.ToString(ulong.MaxValue, displayKind));
+    }
+
     [Test]
     public void TestArrayWithPrimitives()
     {

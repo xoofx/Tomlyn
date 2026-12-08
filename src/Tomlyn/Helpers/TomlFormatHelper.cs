@@ -129,9 +129,17 @@ public class TomlFormatHelper
     /// <param name="u64">The integer value.</param>
     /// <param name="displayKind">The display kind.</param>
     /// <returns>The TOML string.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="u64"/> is greater than <see cref="long.MaxValue"/>.</exception>
     public static string ToString(ulong u64, TomlPropertyDisplayKind displayKind)
     {
-        return ToString(unchecked((long) u64), displayKind);
+        // TOML integers are signed 64-bit: a larger value has no TOML form, and casting it to long
+        // would silently write a negative number.
+        if (u64 > long.MaxValue)
+        {
+            throw new ArgumentOutOfRangeException(nameof(u64), u64, "TOML integers are limited to signed 64-bit.");
+        }
+
+        return ToString((long)u64, displayKind);
     }
 
     /// <summary>

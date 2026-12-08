@@ -221,7 +221,7 @@ Each [`TomlPropertyMetadata`](xref:Tomlyn.Model.TomlPropertyMetadata) contains:
 | `TrailingTrivia` | `List<`[`TomlSyntaxTriviaMetadata`](xref:Tomlyn.Model.TomlSyntaxTriviaMetadata)`>?` | Comments/whitespace after the value. |
 | `TrailingTriviaAfterEndOfLine` | `List<`[`TomlSyntaxTriviaMetadata`](xref:Tomlyn.Model.TomlSyntaxTriviaMetadata)`>?` | Trivia after the end-of-line. |
 | `Span` | [`TomlSourceSpan`](xref:Tomlyn.Text.TomlSourceSpan) | Source location of the key-value pair. |
-| `DisplayKind` | [`TomlPropertyDisplayKind`](xref:Tomlyn.Model.TomlPropertyDisplayKind) | How the value appeared in the original source. |
+| `DisplayKind` | [`TomlPropertyDisplayKind`](xref:Tomlyn.Model.TomlPropertyDisplayKind) | How the value appeared in the original source, such as a hexadecimal integer. A negative integer is written back in decimal, since TOML has no negative hexadecimal, octal or binary form. |
 
 When the same options serialize the object again, this trivia is written back: comments and blank lines are kept, and every line ends with the configured [`NewLine`](xref:Tomlyn.TomlSerializerOptions.NewLine). Blank lines inside a multi-line array, and before the header of a subsequent `[[array]]` element (elements are always separated by one blank line), are not kept. Neither are the comments of an `[[array]]` header that returns to the array after a header outside of it, such as a `[[file]]` after a `[[dir]]`: its element is written with the earlier elements of the array, under the comments of the first `[[array]]` header.
 
