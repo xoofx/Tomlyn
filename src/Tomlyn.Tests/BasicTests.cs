@@ -92,6 +92,33 @@ value = true
             Assert.IsTrue(SyntaxParser.Parse("a = 18446744073709551615").HasErrors);  // 2^64-1
         }
 
+        [TestCase("0x7fffffffffffffff")]
+        [TestCase("0o777777777777777777777")]
+        [TestCase("0b111111111111111111111111111111111111111111111111111111111111111")]
+        [TestCase("0x00000000000000007fffffffffffffff")]
+        [TestCase("0o0000777777777777777777777")]
+        [TestCase("0b0000111111111111111111111111111111111111111111111111111111111111111")]
+        public void TestRadixIntegerMaxValueIsAccepted(string literal)
+        {
+            // Leading zeros are allowed after the prefix and do not count toward the 64-bit range.
+            var doc = SyntaxParser.Parse($"a = {literal}");
+
+            Assert.IsFalse(doc.HasErrors);
+            Assert.AreEqual(long.MaxValue, TomlSerializer.Deserialize<TomlTable>($"a = {literal}")!["a"]);
+        }
+
+        [TestCase("0x8000000000000000")]
+        [TestCase("0xffffffffffffffff")]
+        [TestCase("0x1_0000_0000_0000_0000")]
+        [TestCase("0o1000000000000000000000")]
+        [TestCase("0b1000000000000000000000000000000000000000000000000000000000000000")]
+        public void TestRadixIntegerOverflowIsRejected(string literal)
+        {
+            // A hexadecimal, octal or binary literal above long.MaxValue must not wrap to a negative long.
+            Assert.IsTrue(SyntaxParser.Parse($"a = {literal}").HasErrors);
+            Assert.Throws<TomlException>(() => TomlSerializer.Deserialize<TomlTable>($"a = {literal}"));
+        }
+
         [Test]
         public void SimpleTest()
         {
