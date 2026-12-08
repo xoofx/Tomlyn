@@ -716,8 +716,7 @@ namespace Tomlyn.Parsing
                     end = _position;
                     NextChar(); // skip x,X,o,O,b,B
 
-                    int originalMaxShift = 64 / shift;
-                    int maxShift = originalMaxShift;
+                    bool isOutOfRange = false;
                     bool hasCharInRange = false;
                     bool lastWasDigit = false;
                     ulong value = 0;
@@ -734,13 +733,17 @@ namespace Tomlyn.Parsing
                             }
                             else if (nextIsDigit)
                             {
-                                value = (value << shift) + (ulong)convert(_c);
-                                maxShift--;
-                                // Log only once the error that the value is beyond
-                                if (maxShift == -1)
+                                var digit = (ulong)convert(_c);
+                                // toml-specs: integers are signed 64-bit and an integer that cannot be represented
+                                // losslessly is an error. The check is on the value rather than the number of digits
+                                // because leading zeros are allowed after the prefix.
+                                if (!isOutOfRange && value > ((ulong)long.MaxValue - digit) >> shift)
                                 {
-                                    AddError($"Invalid size of {name} integer. Expecting less than or equal {originalMaxShift} {name} digits", start, start);
+                                    // Log the error only once
+                                    isOutOfRange = true;
+                                    AddError($"Invalid {name} integer. The value is greater than the maximum 64-bit signed integer {long.MaxValue}", start, start);
                                 }
+                                value = (value << shift) + digit;
                             }
 
                             lastWasDigit = nextIsDigit;
@@ -770,9 +773,7 @@ namespace Tomlyn.Parsing
                     }
                     else
                     {
-                        // toml-specs: 64 bit (signed long) range expected (−9,223,372,036,854,775,808 to 9,223,372,036,854,775,807).
-                        var signedValue = unchecked((long)value);
-                        _token = new SyntaxTokenValue(tokenKind, start, end, stringValue: null, data: unchecked((ulong)signedValue));
+                        _token = new SyntaxTokenValue(tokenKind, start, end, stringValue: null, data: value);
                     }
                     return;
                 }
