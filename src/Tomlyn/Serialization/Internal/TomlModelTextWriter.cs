@@ -40,6 +40,7 @@ internal static class TomlModelTextWriter
         private readonly string _newLine;
         private readonly string _arrayElementIndent;
         private bool _hasWrittenLine;
+        private bool _wrotePendingBlankLine;
 
         public State(TextWriter writer, TomlSerializerOptions options)
         {
@@ -53,35 +54,51 @@ internal static class TomlModelTextWriter
         public void WriteTableBody(TomlTable table, List<string> path, HeaderKind headerKind, TomlPropertiesMetadata? headerMetadata, int depth)
         {
             ValidateDepth(depth);
+            var skipDirectKeyValues = false;
             if (headerKind != HeaderKind.None)
             {
-                // The trivia of a header is stored with the key in the parent table metadata, not in the table itself.
-                WriteHeader(path, headerKind, headerMetadata);
+                if (ShouldWriteHeader(table, path, headerKind, headerMetadata, depth))
+                {
+                    // The trivia of a header is stored with the key in the parent table metadata, not in the table itself.
+                    WriteHeader(path, headerKind, headerMetadata);
+                }
+                else
+                {
+                    // Preserve any blank-line trivia captured before an omitted super-table header
+                    // without letting BlankLineBeforeTableHeaders emit an extra blank line before the child header.
+                    if (WriteNewLineTrivia(headerMetadata, path[path.Count - 1]))
+                    {
+                        _wrotePendingBlankLine = true;
+                    }
+
+                    // Omitted super-tables have no direct key-value pairs by definition.
+                    skipDirectKeyValues = true;
+                }
             }
 
             // 1) scalar/array/inline-table key-values
-            foreach (var pair in table)
+            if (!skipDirectKeyValues)
             {
-                var propertyMetadata = GetPropertyMetadata(table.PropertiesMetadata, pair.Key);
-                var tableArrayStyle = propertyMetadata?.TableArrayStyle ?? _options.TableArrayStyle;
-                if (pair.Value is TomlTableArray tableArray)
+                foreach (var pair in table)
                 {
-                    if (tableArrayStyle == TomlTableArrayStyle.InlineArrayOfTables &&
-                        IsInlineableTableArray(tableArray, depth + 1))
+                    var propertyMetadata = GetPropertyMetadata(table.PropertiesMetadata, pair.Key);
+                    if (pair.Value is TomlTableArray tableArray)
                     {
-                        WriteTableArrayInline(pair.Key, tableArray, table.PropertiesMetadata, depth);
+                        if (IsInlineTableArray(tableArray, propertyMetadata, depth + 1))
+                        {
+                            WriteTableArrayInline(pair.Key, tableArray, table.PropertiesMetadata, depth);
+                        }
+
                         continue;
                     }
 
-                    continue;
-                }
+                    if (pair.Value is TomlTable subTable && !ShouldInlineTable(subTable, depth + 1, propertyMetadata?.InlineTablePolicy))
+                    {
+                        continue;
+                    }
 
-                if (pair.Value is TomlTable subTable && !ShouldInlineTable(subTable, depth + 1, propertyMetadata?.InlineTablePolicy))
-                {
-                    continue;
+                    WriteKeyValuePair(table, pair.Key, pair.Value, depth);
                 }
-
-                WriteKeyValuePair(table, pair.Key, pair.Value, depth);
             }
 
             // 2) named tables
@@ -105,9 +122,7 @@ internal static class TomlModelTextWriter
                 }
 
                 var propertyMetadata = GetPropertyMetadata(table.PropertiesMetadata, pair.Key);
-                var tableArrayStyle = propertyMetadata?.TableArrayStyle ?? _options.TableArrayStyle;
-                if (tableArrayStyle == TomlTableArrayStyle.InlineArrayOfTables &&
-                    IsInlineableTableArray(tableArray, depth + 1))
+                if (IsInlineTableArray(tableArray, propertyMetadata, depth + 1))
                 {
                     continue;
                 }
@@ -116,6 +131,61 @@ internal static class TomlModelTextWriter
                 WriteTableArray(tableArray, path, table.PropertiesMetadata, depth + 1);
                 path.RemoveAt(path.Count - 1);
             }
+        }
+
+        private bool ShouldWriteHeader(TomlTable table, List<string> path, HeaderKind headerKind, TomlPropertiesMetadata? headerMetadata, int depth)
+        {
+            // Array-of-tables elements ([[...]]) always define a new element and must never be omitted.
+            if (headerKind != HeaderKind.Table)
+            {
+                return true;
+            }
+
+            // Keep explicit super-table headers that carry comments so metadata trivia is not lost.
+            if (HasCommentTrivia(headerMetadata, path[path.Count - 1]))
+            {
+                return true;
+            }
+
+            var hasEmittedChildHeader = false;
+            foreach (var pair in table)
+            {
+                var propertyMetadata = GetPropertyMetadata(table.PropertiesMetadata, pair.Key);
+                if (pair.Value is TomlTableArray tableArray)
+                {
+                    if (IsInlineTableArray(tableArray, propertyMetadata, depth + 1))
+                    {
+                        return true;
+                    }
+
+                    if (tableArray.Count > 0)
+                    {
+                        hasEmittedChildHeader = true;
+                    }
+
+                    continue;
+                }
+
+                if (pair.Value is TomlTable subTable && !ShouldInlineTable(subTable, depth + 1, propertyMetadata?.InlineTablePolicy))
+                {
+                    hasEmittedChildHeader = true;
+                    continue;
+                }
+
+                // Any direct key-value pair (scalar, array, or inline table) requires this table header.
+                return true;
+            }
+
+            // Emit empty leaf tables (including tables with only empty header-style table arrays)
+            // so the table itself is preserved in the output.
+            return !hasEmittedChildHeader;
+        }
+
+        private bool IsInlineTableArray(TomlTableArray tableArray, TomlPropertyMetadata? propertyMetadata, int depth)
+        {
+            var tableArrayStyle = propertyMetadata?.TableArrayStyle ?? _options.TableArrayStyle;
+            return tableArrayStyle == TomlTableArrayStyle.InlineArrayOfTables &&
+                   IsInlineableTableArray(tableArray, depth);
         }
 
         private void WriteTableArray(TomlTableArray tableArray, List<string> path, TomlPropertiesMetadata? parentMetadata, int depth)
@@ -136,6 +206,7 @@ internal static class TomlModelTextWriter
 
         private void WriteKeyValuePair(TomlTable table, string key, object value, int depth)
         {
+            _wrotePendingBlankLine = false;
             WriteLeadingTrivia(table.PropertiesMetadata, key);
 
             WriteKey(key);
@@ -232,6 +303,7 @@ internal static class TomlModelTextWriter
 
         private void WriteTableArrayInline(string key, TomlTableArray tableArray, TomlPropertiesMetadata? metadata, int depth)
         {
+            _wrotePendingBlankLine = false;
             WriteLeadingTrivia(metadata, key);
             WriteKey(key);
             _writer.Write(" = ");
@@ -274,10 +346,13 @@ internal static class TomlModelTextWriter
         private void WriteHeader(List<string> path, HeaderKind kind, TomlPropertiesMetadata? metadata)
         {
             var name = path[path.Count - 1];
-            if (_options.BlankLineBeforeTableHeaders && _hasWrittenLine && !LeadingTriviaStartsWithNewLine(metadata, name))
+            var wrotePendingBlankLine = _wrotePendingBlankLine;
+            _wrotePendingBlankLine = false;
+            if (_options.BlankLineBeforeTableHeaders && _hasWrittenLine && !wrotePendingBlankLine && !LeadingTriviaStartsWithNewLine(metadata, name))
             {
                 // Separate the header (and the comments above it) from the preceding content.
-                // Trivia captured from a parsed document may already carry a blank line: do not double it.
+                // Trivia captured from a parsed document (or carried over from an omitted super-table)
+                // may already carry a blank line: do not double it.
                 WriteNewLine();
             }
 
@@ -931,6 +1006,70 @@ internal static class TomlModelTextWriter
         {
             _writer.Write(_newLine);
             _hasWrittenLine = true;
+        }
+
+        private bool WriteNewLineTrivia(TomlPropertiesMetadata? metadata, string key)
+        {
+            var propertyMetadata = GetPropertyMetadata(metadata, key);
+            if (propertyMetadata is null)
+            {
+                return false;
+            }
+
+            var wroteAny = WriteNewLinesFromTrivia(propertyMetadata.LeadingTrivia);
+            wroteAny |= WriteNewLinesFromTrivia(propertyMetadata.TrailingTriviaAfterEndOfLine);
+            return wroteAny;
+        }
+
+        private bool WriteNewLinesFromTrivia(List<TomlSyntaxTriviaMetadata>? trivias)
+        {
+            if (trivias is null)
+            {
+                return false;
+            }
+
+            var wroteAny = false;
+            for (var i = 0; i < trivias.Count; i++)
+            {
+                if (trivias[i].Kind == TokenKind.NewLine)
+                {
+                    WriteNewLine();
+                    wroteAny = true;
+                }
+            }
+
+            return wroteAny;
+        }
+
+        private static bool HasCommentTrivia(TomlPropertiesMetadata? metadata, string key)
+        {
+            var propertyMetadata = GetPropertyMetadata(metadata, key);
+            if (propertyMetadata is null)
+            {
+                return false;
+            }
+
+            return ContainsComment(propertyMetadata.LeadingTrivia) ||
+                   ContainsComment(propertyMetadata.TrailingTrivia) ||
+                   ContainsComment(propertyMetadata.TrailingTriviaAfterEndOfLine);
+        }
+
+        private static bool ContainsComment(List<TomlSyntaxTriviaMetadata>? trivias)
+        {
+            if (trivias is null)
+            {
+                return false;
+            }
+
+            for (var i = 0; i < trivias.Count; i++)
+            {
+                if (trivias[i].Kind == TokenKind.Comment)
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         private static bool LeadingTriviaStartsWithNewLine(TomlPropertiesMetadata? metadata, string key)

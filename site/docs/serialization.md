@@ -244,6 +244,8 @@ Empty object collections still write as ordinary empty arrays (`Package = []`), 
 
 [`InlineTablePolicy`](xref:Tomlyn.TomlSerializerOptions.InlineTablePolicy) similarly controls whether nested object values may be emitted as inline tables.
 
+By default, intermediate super-table headers with no direct key-value pairs are omitted when a nested `[table]` or `[[array]]` header implicitly defines them (unless the super-table header has comments preserved via [`MetadataStore`](xref:Tomlyn.TomlSerializerOptions.MetadataStore)). Empty leaf tables and `[[array]]` element headers are always emitted.
+
 By default, table headers directly follow the preceding values, and only the elements of an array of tables are separated by a blank line. Set [`BlankLineBeforeTableHeaders`](xref:Tomlyn.TomlSerializerOptions.BlankLineBeforeTableHeaders) to separate every table, which is easier to read in larger documents:
 
 ```csharp
