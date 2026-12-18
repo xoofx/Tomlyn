@@ -467,6 +467,26 @@ public class NewApiOutOfOrderSubtableTests
         Assert.That(written, Does.Contain("a = 'lit'"));
     }
 
+    [TestCase("[package]\nname = 'first'\nname = 'second'\n")]
+    [TestCase("name = 'first'\nname = 'second'\n")]
+    [TestCase("a = 1\n[a]\nb = 2\n")]
+    public void TomlTable_DuplicateKeyThrowsWithErrorHandling(string toml)
+    {
+        var options = new TomlSerializerOptions { DuplicateKeyHandling = TomlDuplicateKeyHandling.Error };
+
+        Assert.Throws<TomlException>(() => TomlSerializer.Deserialize<TomlTable>(toml, options));
+    }
+
+    [Test]
+    public void TomlTable_DuplicateKeyLastWinsKeepsSecondValue()
+    {
+        var options = new TomlSerializerOptions { DuplicateKeyHandling = TomlDuplicateKeyHandling.LastWins };
+
+        var table = TomlSerializer.Deserialize<TomlTable>("[package]\nname = 'first'\nname = 'second'\n", options)!;
+
+        Assert.That(((TomlTable)table["package"])["name"], Is.EqualTo("second"));
+    }
+
     private static List<long> GetN(TomlTableArray tableArray)
     {
         var values = new List<long>();
