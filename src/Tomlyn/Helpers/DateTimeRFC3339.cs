@@ -185,7 +185,7 @@ namespace Tomlyn.Helpers
 
         public static bool TryParseLocalDateTime(string str, out TomlDateTime time)
         {
-            return TryParseExactWithPrecision(TruncateFractionalSeconds(str.ToUpperInvariant()), LocalDateTimeFormats,TryParseDateTime, DateTimeStyles.None, TomlDateTimeKind.LocalDateTime,  out time);
+            return TryParseExactWithPrecision(TruncateFractionalSeconds(str.ToUpperInvariant()), LocalDateTimeFormats, TryParseDateTime, DateTimeStyles.None, TomlDateTimeKind.LocalDateTime,  out time);
         }
 
         public static bool TryParseLocalDate(string str, out TomlDateTime time)
@@ -203,7 +203,7 @@ namespace Tomlyn.Helpers
 
         public static bool TryParseLocalTime(string str, out TomlDateTime time)
         {
-            return TryParseExactWithPrecision(TruncateFractionalSeconds(str.ToUpperInvariant()), LocalTimeFormats,TryParseDateTime, DateTimeStyles.None, TomlDateTimeKind.LocalTime, out time);
+            return TryParseExactWithPrecision(TruncateFractionalSeconds(str.ToUpperInvariant()), LocalTimeFormats, TryParseDateTime, DateTimeStyles.None, TomlDateTimeKind.LocalTime, out time);
         }
 
         private static readonly ParseDelegate TryParseDateTime = (string text, string format, CultureInfo culture, DateTimeStyles style, out DateTimeOffset time) =>

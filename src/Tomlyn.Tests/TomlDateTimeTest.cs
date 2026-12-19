@@ -6,6 +6,7 @@ using System;
 using System.Globalization;
 using NUnit.Framework;
 using Tomlyn.Model;
+using Tomlyn.Parsing;
 
 namespace Tomlyn.Tests;
 
@@ -59,5 +60,16 @@ public class TomlDateTimeTest
         var b = (TomlDateTime)model["b"];
         Assert.That(b.DateTime.TimeOfDay, Is.EqualTo(new TimeSpan(0, 23, 59, 59).Add(TimeSpan.FromTicks(9999999))));
         Assert.That(TomlSerializer.Serialize(model), Is.EqualTo("a = 1999-12-31T23:59:59.9999999Z\nb = 23:59:59.9999999\n"));
+    }
+
+    [Test]
+    public void SyntaxParser_KeepsFractionalSecondsBeyondTicksInSourceText()
+    {
+        const string toml = "a = 1979-05-27T00:32:00.123456789Z\nb = 1979-05-27 00:32:00.123456789\nc = 00:32:00.123456789\n";
+
+        var document = SyntaxParser.Parse(toml);
+
+        Assert.That(document.HasErrors, Is.False);
+        Assert.That(document.ToString(), Is.EqualTo(toml));
     }
 }
