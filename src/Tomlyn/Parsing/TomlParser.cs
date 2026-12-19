@@ -54,7 +54,8 @@ public sealed class TomlParser
             diagnostics = new DiagnosticsBag();
         }
 
-        var core = new ParserCore(toml, sourcePath, parserOptions, diagnostics);
+        var rejectTableRedefinitions = effectiveOptions.DuplicateKeyHandling == TomlDuplicateKeyHandling.Error;
+        var core = new ParserCore(toml, sourcePath, parserOptions, diagnostics, rejectTableRedefinitions);
         return new TomlParser(core, effectiveOptions, parserOptions, diagnostics);
     }
 
@@ -370,9 +371,19 @@ public sealed class TomlParser
         private readonly List<ExplicitFrame> _targetExplicitFrames;
         private readonly List<ContainerFrame> _containers;
 
+        // The tables defined so far by headers and dotted keys, to reject a table that is defined more than once.
+        // Created by the first header or dotted key, so that a document without them allocates nothing.
+        private readonly bool _rejectTableRedefinitions;
+        private Dictionary<TableDefinitionKey, TableDefinition>? _tableDefinitions;
+        private int _lastTableId;
+        // The table that the key/values of the current statement belong to: the root, or the table of the last header.
+        private int _currentTableId;
+        // The tables opened by the dotted key of the last key/value entry, parallel to its implicit frames.
+        private int[] _dottedKeyTableIds;
+
         private DocumentState _state;
 
-        public ParserCore(ReadOnlyMemory<char> text, string sourcePath, TomlParserOptions parserOptions, DiagnosticsBag? diagnostics)
+        public ParserCore(ReadOnlyMemory<char> text, string sourcePath, TomlParserOptions parserOptions, DiagnosticsBag? diagnostics, bool rejectTableRedefinitions)
         {
             _mode = parserOptions.Mode;
             _decodeScalars = parserOptions.DecodeScalars;
@@ -427,6 +438,12 @@ public sealed class TomlParser
             _pathSegments = new List<KeySegment>(capacity: 8);
             _targetExplicitFrames = new List<ExplicitFrame>(capacity: 16);
             _containers = new List<ContainerFrame>(capacity: 8);
+
+            _rejectTableRedefinitions = rejectTableRedefinitions;
+            _tableDefinitions = null;
+            _lastTableId = RootTableId;
+            _currentTableId = RootTableId;
+            _dottedKeyTableIds = Array.Empty<int>();
 
             _state = DocumentState.NotStarted;
         }
@@ -1212,6 +1229,11 @@ public sealed class TomlParser
                 throw CreateException(CurrentSpan(), $"Expected end-of-line after table header but was `{ToPrintable(_token)}`.");
             }
 
+            if (_rejectTableRedefinitions)
+            {
+                DefineTableFromHeader(isTableArray);
+            }
+
             _targetExplicitFrames.Clear();
             BuildExplicitTargetFrames(_pathSegments, isTableArray, _explicitFrames, _targetExplicitFrames);
             var prefixLength = GetExplicitCommonPrefixLength(_targetExplicitFrames, isTableArray);
@@ -1357,6 +1379,12 @@ public sealed class TomlParser
                 common++;
             }
 
+            // The dotted keys of an inline table only define tables inside its own value, where readers see every key.
+            if (_rejectTableRedefinitions && _containers.Count == 0)
+            {
+                DefineTablesFromDottedKey(prefixLength, common);
+            }
+
             _pendingKeyValueImplicitBaseIndex = implicitBaseIndex;
             _pendingKeyValuePrefixLength = prefixLength;
             _pendingKeyValueCommonPrefixLength = common;
@@ -1365,6 +1393,148 @@ public sealed class TomlParser
             _pendingKeyValueLeafEmitted = false;
             _pendingKeyValueClosingsCompleted = false;
             _pendingOperation = PendingOperationKind.KeyValueEntry;
+        }
+
+        /// <summary>
+        /// Records the table or the array of tables that the header in <see cref="_pathSegments"/> defines, and makes it
+        /// the current table.
+        /// </summary>
+        /// <exception cref="TomlException">The header defines a table again, or changes the kind of an existing key.</exception>
+        private void DefineTableFromHeader(bool isTableArray)
+        {
+            var definitions = _tableDefinitions ??= new Dictionary<TableDefinitionKey, TableDefinition>();
+            var tableId = RootTableId;
+            var last = _pathSegments.Count - 1;
+            for (var i = 0; i < last; i++)
+            {
+                var parentKey = new TableDefinitionKey(tableId, _pathSegments[i].Hash);
+                if (definitions.TryGetValue(parentKey, out var parent))
+                {
+                    // A header can add a sub-table to any table; an array of tables stands for its last element.
+                    tableId = parent.TableId;
+                }
+                else
+                {
+                    tableId = ++_lastTableId;
+                    definitions.Add(parentKey, new TableDefinition(TableDefinitionKind.ImplicitByHeader, tableId));
+                }
+            }
+
+            var key = new TableDefinitionKey(tableId, _pathSegments[last].Hash);
+            if (!definitions.TryGetValue(key, out var existing))
+            {
+                tableId = ++_lastTableId;
+                definitions.Add(key, new TableDefinition(isTableArray ? TableDefinitionKind.TableArray : TableDefinitionKind.Header, tableId));
+            }
+            else if (isTableArray)
+            {
+                if (existing.Kind != TableDefinitionKind.TableArray)
+                {
+                    throw CreateException(_pathSegments[last].Span, $"The key `{GetKeyPathText(last, fromRoot: true)}` is already defined as a table and cannot be defined as an array of tables.");
+                }
+
+                // Each header adds an element, which starts without any sub-table defined.
+                tableId = ++_lastTableId;
+                definitions[key] = new TableDefinition(TableDefinitionKind.TableArray, tableId);
+            }
+            else
+            {
+                switch (existing.Kind)
+                {
+                    case TableDefinitionKind.ImplicitByHeader:
+                        tableId = existing.TableId;
+                        definitions[key] = new TableDefinition(TableDefinitionKind.Header, tableId);
+                        break;
+                    case TableDefinitionKind.Header:
+                        throw CreateException(_pathSegments[last].Span, $"The table `{GetKeyPathText(last, fromRoot: true)}` is already defined and cannot be defined again.");
+                    case TableDefinitionKind.DottedKey:
+                        throw CreateException(_pathSegments[last].Span, $"The table `{GetKeyPathText(last, fromRoot: true)}` is already defined by a dotted key and cannot be defined again by a table header.");
+                    default:
+                        throw CreateException(_pathSegments[last].Span, $"The key `{GetKeyPathText(last, fromRoot: true)}` is already defined as an array of tables and cannot be defined as a table.");
+                }
+            }
+
+            _currentTableId = tableId;
+        }
+
+        /// <summary>
+        /// Records the tables that the dotted key in <see cref="_pathSegments"/> defines in the current table.
+        /// </summary>
+        /// <param name="prefixLength">The number of segments before the last one: each of them names a table.</param>
+        /// <param name="commonPrefixLength">The number of leading segments shared with the previous dotted key, already recorded.</param>
+        /// <exception cref="TomlException">The dotted key extends a table defined by a header, or an array of tables.</exception>
+        private void DefineTablesFromDottedKey(int prefixLength, int commonPrefixLength)
+        {
+            var definitions = _tableDefinitions ??= new Dictionary<TableDefinitionKey, TableDefinition>();
+            if (_dottedKeyTableIds.Length < prefixLength)
+            {
+                Array.Resize(ref _dottedKeyTableIds, Math.Max(prefixLength, 8));
+            }
+
+            var tableId = commonPrefixLength == 0 ? _currentTableId : _dottedKeyTableIds[commonPrefixLength - 1];
+            for (var i = commonPrefixLength; i < prefixLength; i++)
+            {
+                var key = new TableDefinitionKey(tableId, _pathSegments[i].Hash);
+                if (definitions.TryGetValue(key, out var existing))
+                {
+                    switch (existing.Kind)
+                    {
+                        case TableDefinitionKind.Header:
+                            throw CreateException(_pathSegments[i].Span, $"The table `{GetKeyPathText(i, fromRoot: false)}` is already defined by a table header and cannot be extended by a dotted key.");
+                        case TableDefinitionKind.TableArray:
+                            throw CreateException(_pathSegments[i].Span, $"The key `{GetKeyPathText(i, fromRoot: false)}` is already defined as an array of tables and cannot be extended by a dotted key.");
+                        case TableDefinitionKind.ImplicitByHeader:
+                            // The dotted key defines the table: a later header can no longer do it.
+                            definitions[key] = new TableDefinition(TableDefinitionKind.DottedKey, existing.TableId);
+                            break;
+                    }
+
+                    tableId = existing.TableId;
+                }
+                else
+                {
+                    tableId = ++_lastTableId;
+                    definitions.Add(key, new TableDefinition(TableDefinitionKind.DottedKey, tableId));
+                }
+
+                _dottedKeyTableIds[i] = tableId;
+            }
+        }
+
+        /// <summary>
+        /// Gets the source text of the key path that ends at a segment of <see cref="_pathSegments"/>, for an error message.
+        /// </summary>
+        /// <param name="lastSegmentIndex">The index of the last segment to include.</param>
+        /// <param name="fromRoot">
+        /// <c>true</c> when the segments are a header, which names its table from the root; <c>false</c> when they are a
+        /// dotted key, relative to the table of the current header.
+        /// </param>
+        private string GetKeyPathText(int lastSegmentIndex, bool fromRoot)
+        {
+            var builder = new System.Text.StringBuilder();
+            if (!fromRoot)
+            {
+                foreach (var frame in _explicitFrames)
+                {
+                    if (frame.Name is { } name)
+                    {
+                        builder.Append(_lexer.GetString(name.Span.Offset, name.Span.Length)).Append('.');
+                    }
+                }
+            }
+
+            for (var i = 0; i <= lastSegmentIndex; i++)
+            {
+                if (i > 0)
+                {
+                    builder.Append('.');
+                }
+
+                var span = _pathSegments[i].Span;
+                builder.Append(_lexer.GetString(span.Offset, span.Length));
+            }
+
+            return builder.ToString();
         }
 
         private static void BuildExplicitTargetFrames(List<KeySegment> path, bool isTableArray, List<ExplicitFrame> currentFrames, List<ExplicitFrame> frames)
@@ -1911,6 +2081,58 @@ public sealed class TomlParser
             public ExplicitFrameKind Kind { get; }
 
             public KeySegment? Name { get; }
+        }
+
+        private const int RootTableId = 0;
+
+        private enum TableDefinitionKind
+        {
+            /// <summary>Created as the parent of a table named by a header, such as `a` by `[a.b]`: a header can still define it.</summary>
+            ImplicitByHeader = 0,
+
+            /// <summary>Defined by a `[table]` header.</summary>
+            Header = 1,
+
+            /// <summary>Defined by a dotted key: only the key/values under the same header can extend it.</summary>
+            DottedKey = 2,
+
+            /// <summary>Defined by `[[array]]` headers.</summary>
+            TableArray = 3,
+        }
+
+        /// <summary>
+        /// Identifies a key by the table that holds it and by the hash of its name, as the frames of the parser do.
+        /// </summary>
+        private readonly struct TableDefinitionKey : IEquatable<TableDefinitionKey>
+        {
+            private readonly int _parentTableId;
+            private readonly ulong _nameHash;
+
+            public TableDefinitionKey(int parentTableId, ulong nameHash)
+            {
+                _parentTableId = parentTableId;
+                _nameHash = nameHash;
+            }
+
+            public bool Equals(TableDefinitionKey other) => _parentTableId == other._parentTableId && _nameHash == other._nameHash;
+
+            public override bool Equals(object? obj) => obj is TableDefinitionKey other && Equals(other);
+
+            public override int GetHashCode() => unchecked((_nameHash.GetHashCode() * 397) ^ _parentTableId);
+        }
+
+        private readonly struct TableDefinition
+        {
+            public TableDefinition(TableDefinitionKind kind, int tableId)
+            {
+                Kind = kind;
+                TableId = tableId;
+            }
+
+            public TableDefinitionKind Kind { get; }
+
+            /// <summary>Gets the identifier of the table, or of the last element of an array of tables.</summary>
+            public int TableId { get; }
         }
 
         private sealed class PendingQueue

@@ -62,6 +62,13 @@ namespace Tomlyn.Tests
             ValidateSpec(InvalidSpec, inputName, toml, json);
         }
 
+        [TestCaseSource("ListTomlFiles", new object[] { InvalidSpec }, Category = "toml-test")]
+        public static void SpecInvalid_IsRejectedByTomlSerializer(string inputName, string toml, string json)
+        {
+            Assert.Throws<TomlException>(() => TomlSerializer.Deserialize<TomlTable>(toml), $"`{inputName}` must be rejected when reading a TomlTable");
+            Assert.Throws<TomlException>(() => TomlSerializer.Deserialize<Dictionary<string, object>>(toml), $"`{inputName}` must be rejected when reading a dictionary");
+        }
+
         private static void ValidateSpec(string type, string inputName, string toml, string json)
         {
             var doc = SyntaxParser.Parse(toml, inputName);

@@ -1153,42 +1153,17 @@ internal sealed class TomlUntypedObjectConverter : TomlConverter
                 capturedAnyMetadata |= CaptureEntryMetadata(reader, table, propertiesMetadata, name, nameSpan, leadingTrivia);
             }
 
-            // Only a table header or a dotted key (no span) reopens a table: an inline table is a value, and assigning it
-            // to a key that is already set is a duplicate.
-            if (reader.TokenType == TomlTokenType.StartTable &&
-                reader.CurrentSpan is null &&
-                table.TryGetValue(name, out var existingValue) &&
-                existingValue is TomlTable existingTable)
+            if (table.TryGetValue(name, out var existingValue))
             {
-                if (existingTable.Kind == ObjectKind.InlineTable)
+                if (TryReadHeaderExtensionInto(reader, existingValue))
                 {
-                    throw reader.CreateException($"Cannot extend inline table '{name}' with a non-inline table definition.");
-                }
-
-                ReadTableInto(reader, existingTable);
-                continue;
-            }
-
-            if (reader.CurrentSpan is null &&
-                table.TryGetValue(name, out var existingArrayValue) &&
-                existingArrayValue is TomlTableArray { Count: > 0 } existingTableArray)
-            {
-                if (reader.TokenType == TomlTokenType.StartArray)
-                {
-                    ReadTableArrayInto(reader, existingTableArray);
                     continue;
                 }
 
-                if (reader.TokenType == TomlTokenType.StartTable)
+                if (reader.Options.DuplicateKeyHandling == TomlDuplicateKeyHandling.Error)
                 {
-                    ReadTableInto(reader, existingTableArray[existingTableArray.Count - 1]);
-                    continue;
+                    throw reader.CreateException($"Duplicate key '{name}' was encountered.");
                 }
-            }
-
-            if (reader.Options.DuplicateKeyHandling == TomlDuplicateKeyHandling.Error && table.ContainsKey(name))
-            {
-                throw reader.CreateException($"Duplicate key '{name}' was encountered.");
             }
 
             table[name] = ReadValue(reader);
@@ -1198,6 +1173,45 @@ internal sealed class TomlUntypedObjectConverter : TomlConverter
         if (hasStore && propertiesMetadata is not null && capturedAnyMetadata)
         {
             store!.SetProperties(table, propertiesMetadata);
+        }
+    }
+
+    /// <summary>
+    /// Reads the table or the array that a table header or a dotted key opens, into the untyped value already set for
+    /// its key: a header or a dotted key reopens a <see cref="TomlTable"/>, `[[name]]` appends an element to a
+    /// <see cref="TomlTableArray"/>, and `[name.sub]` adds to its last element.
+    /// </summary>
+    /// <returns>
+    /// <c>true</c> when the value was read into <paramref name="existingValue"/>; <c>false</c> when the reader is on a
+    /// value with a span (an inline table or an array is a value of its own, not an extension) or when
+    /// <paramref name="existingValue"/> cannot be extended, in which case the key is a duplicate.
+    /// </returns>
+    /// <exception cref="TomlException">The existing value is an inline table.</exception>
+    internal static bool TryReadHeaderExtensionInto(TomlReader reader, object existingValue)
+    {
+        if (reader.CurrentSpan is not null)
+        {
+            return false;
+        }
+
+        switch (existingValue)
+        {
+            case TomlTable existingTable when reader.TokenType == TomlTokenType.StartTable:
+                if (existingTable.Kind == ObjectKind.InlineTable)
+                {
+                    throw reader.CreateException("An inline table cannot be extended by a table header or a dotted key.");
+                }
+
+                ReadTableInto(reader, existingTable);
+                return true;
+            case TomlTableArray { Count: > 0 } existingTableArray when reader.TokenType == TomlTokenType.StartArray:
+                ReadTableArrayInto(reader, existingTableArray);
+                return true;
+            case TomlTableArray { Count: > 0 } existingTableArray when reader.TokenType == TomlTokenType.StartTable:
+                ReadTableInto(reader, existingTableArray[existingTableArray.Count - 1]);
+                return true;
+            default:
+                return false;
         }
     }
 

@@ -132,7 +132,8 @@ public sealed record TomlSerializerOptions
     public TomlIgnoreCondition DefaultIgnoreCondition { get; init; } = TomlIgnoreCondition.WhenWritingNull;
 
     /// <summary>
-    /// Gets or sets behavior when duplicate keys are encountered while reading.
+    /// Gets or sets behavior when duplicate keys are encountered while reading: a key that is set twice, or a table
+    /// that is defined more than once.
     /// </summary>
     public TomlDuplicateKeyHandling DuplicateKeyHandling { get; init; } = TomlDuplicateKeyHandling.Error;
 
@@ -283,12 +284,12 @@ public enum TomlIgnoreCondition
 public enum TomlDuplicateKeyHandling
 {
     /// <summary>
-    /// Reject duplicate keys.
+    /// Reject duplicate keys, and tables that are defined more than once, as TOML requires.
     /// </summary>
     Error = 0,
 
     /// <summary>
-    /// Keep the last value for a duplicate key.
+    /// Keep the last value for a duplicate key, and merge the definitions of a table that is defined more than once.
     /// </summary>
     LastWins = 1,
 }

@@ -508,6 +508,49 @@ public class NewApiOutOfOrderSubtableTests
         Assert.That(((TomlTable)table["package"])["name"], Is.EqualTo("second"));
     }
 
+    [TestCase(TomlDuplicateKeyHandling.Error)]
+    [TestCase(TomlDuplicateKeyHandling.LastWins)]
+    public void UntypedDictionary_KeepsTableArrayElementsReopenedAfterAnotherTable(TomlDuplicateKeyHandling handling)
+    {
+        var options = new TomlSerializerOptions { DuplicateKeyHandling = handling };
+
+        var result = TomlSerializer.Deserialize<Dictionary<string, object>>(ReopenedTableArrayToml, options)!;
+
+        Assert.That(GetN((TomlTableArray)result["file"]), Is.EqualTo(new long[] { 1, 3 }));
+        Assert.That(GetN((TomlTableArray)result["dir"]), Is.EqualTo(new long[] { 2 }));
+    }
+
+    [Test]
+    public void UntypedDictionary_AddsSubtableToLastElementOfTableArray()
+    {
+        const string toml =
+            """
+            [[x]]
+            n = 1
+
+            [y]
+
+            [x.sub]
+            m = 3
+            """;
+
+        var result = TomlSerializer.Deserialize<Dictionary<string, object>>(toml)!;
+
+        var x = (TomlTableArray)result["x"];
+        Assert.That(GetN(x), Is.EqualTo(new long[] { 1 }));
+        Assert.That(((TomlTable)x[0]["sub"])["m"], Is.EqualTo(3L));
+    }
+
+    [TestCase("a = 1\n[a.b]\nc = 2\n")]
+    [TestCase("a = 1\na.b = 2\n")]
+    [TestCase("a = [{ b = 1 }]\n[a.c]\nfoo = 1\n")]
+    [TestCase("a = []\n[[a.b]]\n")]
+    [TestCase("a = {}\n[a.b]\n")]
+    public void UntypedDictionary_TableExtendingAValueThrows(string toml)
+    {
+        Assert.Throws<TomlException>(() => TomlSerializer.Deserialize<Dictionary<string, object>>(toml));
+    }
+
     private static List<long> GetN(TomlTableArray tableArray)
     {
         var values = new List<long>();

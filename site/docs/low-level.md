@@ -133,6 +133,11 @@ and flow through low-level APIs like [`TomlParser`](xref:Tomlyn.Parsing.TomlPars
 [`TomlReader`](xref:Tomlyn.Serialization.TomlReader), [`TomlWriter`](xref:Tomlyn.Serialization.TomlWriter),
 and the overloads on [`SyntaxParser`](xref:Tomlyn.Parsing.SyntaxParser) that accept [`TomlSerializerOptions`](xref:Tomlyn.TomlSerializerOptions).
 
+With [`TomlSerializerOptions.DuplicateKeyHandling`](xref:Tomlyn.TomlSerializerOptions.DuplicateKeyHandling) set to `Error` (the default),
+[`TomlParser`](xref:Tomlyn.Parsing.TomlParser) reports a table that is defined more than once, as TOML requires: a second `[a]` header,
+a `[a.b]` header for a table that dotted keys defined, or a dotted key that extends a table defined by a header.
+The parser does not track the keys that hold values: a reader checks those, as [`TomlSerializer`](xref:Tomlyn.TomlSerializer) does.
+
 ### Input sources
 
 [`TomlParser.Create(...)`](xref:Tomlyn.Parsing.TomlParser) accepts `string` and `TextReader`:

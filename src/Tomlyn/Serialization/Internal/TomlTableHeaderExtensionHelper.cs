@@ -11,10 +11,14 @@ namespace Tomlyn.Serialization.Internal;
 
 internal static class TomlTableHeaderExtensionHelper
 {
+    /// <summary>
+    /// Gets whether the reader is on a table or an array opened by a table header or a dotted key, which has no span,
+    /// and not on a value written after `=`.
+    /// </summary>
     public static bool IsTableHeaderExtension(TomlReader reader)
     {
         ArgumentGuard.ThrowIfNull(reader, nameof(reader));
-        return reader.TokenType == TomlTokenType.StartTable && reader.CurrentSpan is null;
+        return reader.CurrentSpan is null && reader.TokenType is TomlTokenType.StartTable or TomlTokenType.StartArray;
     }
 
     public static bool TryReadIntoExisting(TomlReader reader, object? existingValue, TomlTypeInfo typeInfo, out object? populatedValue)
@@ -23,16 +27,21 @@ internal static class TomlTableHeaderExtensionHelper
         ArgumentGuard.ThrowIfNull(typeInfo, nameof(typeInfo));
 
         populatedValue = existingValue;
-        if (!IsTableHeaderExtension(reader) || existingValue is null)
+        if (existingValue is null)
         {
             return false;
         }
 
-        if (existingValue is TomlTable existingTable)
+        if (TomlUntypedObjectConverter.TryReadHeaderExtensionInto(reader, existingValue))
         {
-            TomlUntypedObjectConverter.ReadTableInto(reader, existingTable);
-            populatedValue = existingTable;
             return true;
+        }
+
+        // Only a table can be populated in place. Any other untyped value (a scalar, an array) is complete: reading the
+        // table would replace it silently.
+        if (reader.TokenType != TomlTokenType.StartTable || reader.CurrentSpan is not null || typeInfo.Type == typeof(object))
+        {
+            return false;
         }
 
         populatedValue = typeInfo.ReadInto(reader, existingValue);
