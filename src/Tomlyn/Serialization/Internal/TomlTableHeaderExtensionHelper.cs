@@ -68,6 +68,36 @@ internal static class TomlTableHeaderExtensionHelper
     }
 
     /// <summary>
+    /// Reads the value of a key that no member maps, to keep in the extension data of an object.
+    /// </summary>
+    /// <param name="reader">The TOML reader, on the value of the key.</param>
+    /// <param name="key">The key.</param>
+    /// <param name="existingValue">The value that the extension data already holds for the key, if any.</param>
+    /// <param name="valueTypeInfo">The metadata of the values of the extension data.</param>
+    /// <param name="readKeys">The keys read so far for the object, created on demand.</param>
+    /// <returns>The value to keep for the key: <paramref name="existingValue"/> or its replacement when a table header or a dotted key continues it.</returns>
+    public static object? ReadExtensionDataValue(TomlReader reader, string key, object? existingValue, TomlTypeInfo valueTypeInfo, ref HashSet<string>? readKeys)
+    {
+        ArgumentGuard.ThrowIfNull(reader, nameof(reader));
+
+        // The extension data may hold entries from before the read, so only a key read twice is a duplicate.
+        var isRepeated = reader.Options.DuplicateKeyHandling == TomlDuplicateKeyHandling.Error
+                         && !(readKeys ??= new HashSet<string>(StringComparer.Ordinal)).Add(key);
+
+        if (TryReadIntoExisting(reader, existingValue, valueTypeInfo, out var continuedValue))
+        {
+            return continuedValue;
+        }
+
+        if (isRepeated)
+        {
+            throw reader.CreateException($"Duplicate key '{key}' was encountered.");
+        }
+
+        return valueTypeInfo.ReadAsObject(reader);
+    }
+
+    /// <summary>
     /// Continues a collection that elements can be added to.
     /// </summary>
     public static bool TryReadIntoCollection<TElement>(TomlReader reader, object existingValue, TomlTypeInfo elementTypeInfo, out object? value)

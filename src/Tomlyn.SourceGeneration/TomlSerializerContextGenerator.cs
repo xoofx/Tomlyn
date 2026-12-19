@@ -1004,6 +1004,10 @@ public sealed class TomlSerializerContextGenerator : IIncrementalGenerator
             {
                 builder.Append("            var seen = new bool[").Append(poco.Members.Length.ToString(CultureInfo.InvariantCulture)).AppendLine("];");
             }
+            if (poco.ExtensionData is not null)
+            {
+                builder.AppendLine(ExtensionKeysDeclaration);
+            }
             builder.AppendLine("            reader.Read();");
             builder.AppendLine("            while (reader.TokenType != TomlTokenType.EndTable)");
             builder.AppendLine("            {");
@@ -1193,6 +1197,7 @@ public sealed class TomlSerializerContextGenerator : IIncrementalGenerator
         {
             var extensionValueTypeName = extensionData.ValueType.ToDisplayString(FullyQualifiedNullableFormat);
             builder.Append("            global::System.Collections.Generic.Dictionary<string, ").Append(extensionValueTypeName).AppendLine(">? __extensionData = null;");
+            builder.AppendLine(ExtensionKeysDeclaration);
         }
 
         // Required/duplicate tracking for members.
@@ -1357,11 +1362,12 @@ public sealed class TomlSerializerContextGenerator : IIncrementalGenerator
         if (extensionData is not null)
         {
             builder.AppendLine("                    if (__extensionData is null) __extensionData = new();");
-            builder.Append("                    __extensionData[name] = ").Append(GetTypeInfoReadExpression(extensionData.ValueType)).AppendLine(";");
-            builder.AppendLine("                    continue;");
+            EmitExtensionDataRead(builder, extensionData, "                    ");
         }
-
-        builder.AppendLine("                    reader.Skip();");
+        else
+        {
+            builder.AppendLine("                    reader.Skip();");
+        }
             builder.AppendLine("                }");
         }
         else
@@ -1419,10 +1425,14 @@ public sealed class TomlSerializerContextGenerator : IIncrementalGenerator
             bucket.Add((false, i, keyName));
         }
 
-        builder.AppendLine("                    if (reader.TryGetPropertyNameHash(out var hash))");
-        builder.AppendLine("                    {");
-        builder.AppendLine("                        switch (hash)");
-        builder.AppendLine("                        {");
+        // A type without any mapped key has nothing to switch on: an empty switch is a compiler warning.
+        if (actionsByHash.Count > 0)
+        {
+            builder.AppendLine("                    if (reader.TryGetPropertyNameHash(out var hash))");
+            builder.AppendLine("                    {");
+            builder.AppendLine("                        switch (hash)");
+            builder.AppendLine("                        {");
+        }
 
         foreach (var kvp in actionsByHash.OrderBy(static pair => pair.Key))
         {
@@ -1531,8 +1541,11 @@ public sealed class TomlSerializerContextGenerator : IIncrementalGenerator
             builder.AppendLine("                            }");
         }
 
-        builder.AppendLine("                        }");
-        builder.AppendLine("                    }");
+        if (actionsByHash.Count > 0)
+        {
+            builder.AppendLine("                        }");
+            builder.AppendLine("                    }");
+        }
 
         if (extensionData is not null)
         {
@@ -1540,13 +1553,14 @@ public sealed class TomlSerializerContextGenerator : IIncrementalGenerator
             builder.AppendLine("                        var name = reader.PropertyName!;");
             builder.AppendLine("                        reader.Read();");
             builder.AppendLine("                        if (__extensionData is null) __extensionData = new();");
-            builder.Append("                        __extensionData[name] = ").Append(GetTypeInfoReadExpression(extensionData.ValueType)).AppendLine(";");
-            builder.AppendLine("                        continue;");
+            EmitExtensionDataRead(builder, extensionData, "                        ");
             builder.AppendLine("                    }");
         }
-
-        builder.AppendLine("                    reader.Read();");
-        builder.AppendLine("                    reader.Skip();");
+        else
+        {
+            builder.AppendLine("                    reader.Read();");
+            builder.AppendLine("                    reader.Skip();");
+        }
             builder.AppendLine("                }");
         }
         builder.AppendLine("            }");
@@ -1872,6 +1886,11 @@ public sealed class TomlSerializerContextGenerator : IIncrementalGenerator
         else
         {
             builder.Append("            var seen = new bool[").Append(poco.Members.Length.ToString(CultureInfo.InvariantCulture)).AppendLine("];");
+        }
+
+        if (poco.ExtensionData is not null)
+        {
+            builder.AppendLine(ExtensionKeysDeclaration);
         }
 
         builder.AppendLine("            reader.Read();");
@@ -2682,8 +2701,7 @@ public sealed class TomlSerializerContextGenerator : IIncrementalGenerator
                 builder.Append("                        __extensionData = ").Append(extensionData.CreateExpression).AppendLine(";");
                 builder.Append("                        value.").Append(extensionData.MemberName).AppendLine(" = __extensionData;");
                 builder.AppendLine("                    }");
-                builder.Append("                    __extensionData[name] = ").Append(GetTypeInfoReadExpression(extensionData.ValueType)).AppendLine(";");
-                builder.AppendLine("                    continue;");
+                EmitExtensionDataRead(builder, extensionData, "                    ");
                 return;
             }
 
@@ -2705,10 +2723,14 @@ public sealed class TomlSerializerContextGenerator : IIncrementalGenerator
             bucket.Add((i, member));
         }
 
-        builder.AppendLine("                    if (reader.TryGetPropertyNameHash(out var hash))");
-        builder.AppendLine("                    {");
-        builder.AppendLine("                        switch (hash)");
-        builder.AppendLine("                        {");
+        // A type without any mapped key has nothing to switch on: an empty switch is a compiler warning.
+        if (membersByHash.Count > 0)
+        {
+            builder.AppendLine("                    if (reader.TryGetPropertyNameHash(out var hash))");
+            builder.AppendLine("                    {");
+            builder.AppendLine("                        switch (hash)");
+            builder.AppendLine("                        {");
+        }
 
         foreach (var kvp in membersByHash.OrderBy(static pair => pair.Key))
         {
@@ -2754,8 +2776,12 @@ public sealed class TomlSerializerContextGenerator : IIncrementalGenerator
             builder.AppendLine("                            }");
         }
 
-        builder.AppendLine("                        }");
-        builder.AppendLine("                    }");
+        if (membersByHash.Count > 0)
+        {
+            builder.AppendLine("                        }");
+            builder.AppendLine("                    }");
+        }
+
         if (poco.ExtensionData is { } extensionDataRead)
         {
             builder.AppendLine("                    {");
@@ -2767,8 +2793,7 @@ public sealed class TomlSerializerContextGenerator : IIncrementalGenerator
             builder.Append("                            __extensionData = ").Append(extensionDataRead.CreateExpression).AppendLine(";");
             builder.Append("                            value.").Append(extensionDataRead.MemberName).AppendLine(" = __extensionData;");
             builder.AppendLine("                        }");
-            builder.Append("                        __extensionData[name] = ").Append(GetTypeInfoReadExpression(extensionDataRead.ValueType)).AppendLine(";");
-            builder.AppendLine("                        continue;");
+            EmitExtensionDataRead(builder, extensionDataRead, "                        ");
             builder.AppendLine("                    }");
             return;
         }
@@ -5208,6 +5233,20 @@ public sealed class TomlSerializerContextGenerator : IIncrementalGenerator
 
     private static string GetTypeInfoAccess(ITypeSymbol type)
         => "GetTypeInfo<" + type.ToDisplayString(FullyQualifiedNullableFormat) + ">(_context." + GetTypeInfoPropertyName(type) + ")";
+
+    // The keys read into the extension data of the object being read, to find the ones set twice.
+    private const string ExtensionKeysDeclaration = "            global::System.Collections.Generic.HashSet<string>? __extensionKeys = null;";
+
+    /// <summary>
+    /// Emits the read of the value of a key that no member maps into the <c>__extensionData</c> local, which continues
+    /// a table or an array of tables that a header reopens.
+    /// </summary>
+    private static void EmitExtensionDataRead(StringBuilder builder, PocoExtensionData extensionData, string indent)
+    {
+        builder.Append(indent).Append("ReadExtensionDataValue<").Append(extensionData.ValueType.ToDisplayString(FullyQualifiedNullableFormat))
+            .Append(">(reader, __extensionData, name, ").Append(GetTypeInfoAccess(extensionData.ValueType)).AppendLine(", ref __extensionKeys);");
+        builder.Append(indent).AppendLine("continue;");
+    }
 
     private static string GetTypeInfoReadExpression(ITypeSymbol type)
         => "(" + type.ToDisplayString(FullyQualifiedNullableFormat) + ")" + GetTypeInfoAccess(type) + ".ReadAsObject(reader)!";

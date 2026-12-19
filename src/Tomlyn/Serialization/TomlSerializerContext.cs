@@ -202,6 +202,28 @@ public abstract partial class TomlSerializerContext : ITomlTypeInfoResolver
     }
 
     /// <summary>
+    /// Reads the value of a key that no member maps into the extension data of an object, for source-generated
+    /// metadata. A table or an array of tables that a table header or a dotted key reopens is continued, and a key set
+    /// twice is rejected with <see cref="TomlDuplicateKeyHandling.Error"/>.
+    /// </summary>
+    /// <typeparam name="TValue">The type of the values of the extension data.</typeparam>
+    /// <param name="reader">The TOML reader, on the value of the key.</param>
+    /// <param name="extensionData">The extension data to add the value to.</param>
+    /// <param name="key">The key.</param>
+    /// <param name="valueTypeInfo">The metadata of the values of the extension data.</param>
+    /// <param name="readKeys">The keys read so far for the object: <c>null</c> before the first one.</param>
+    /// <exception cref="TomlException">The key was already read for the object and duplicate keys are not allowed.</exception>
+    protected static void ReadExtensionDataValue<TValue>(TomlReader reader, IDictionary<string, TValue> extensionData, string key, TomlTypeInfo valueTypeInfo, ref HashSet<string>? readKeys)
+    {
+        ArgumentGuard.ThrowIfNull(extensionData, nameof(extensionData));
+        ArgumentGuard.ThrowIfNull(key, nameof(key));
+        ArgumentGuard.ThrowIfNull(valueTypeInfo, nameof(valueTypeInfo));
+
+        extensionData.TryGetValue(key, out var existingValue);
+        extensionData[key] = (TValue)TomlTableHeaderExtensionHelper.ReadExtensionDataValue(reader, key, existingValue, valueTypeInfo, ref readKeys)!;
+    }
+
+    /// <summary>
     /// Writes a TOML property name using an optional dotted-key handling override.
     /// </summary>
     /// <param name="writer">The TOML writer.</param>

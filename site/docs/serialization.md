@@ -581,6 +581,7 @@ public sealed class Config
 ```
 
 Any key in the TOML input that doesn't match a mapped property is placed in `Extra`.
+These keys follow the same rules as mapped ones: a key set twice is rejected with `DuplicateKeyHandling.Error`, and a table or an array of tables that a later header reopens is continued.
 The extension data member should be a dictionary type with string keys (e.g. `IDictionary<string, object?>`, [`TomlTable`](xref:Tomlyn.Model.TomlTable)).
 
 ## Polymorphism

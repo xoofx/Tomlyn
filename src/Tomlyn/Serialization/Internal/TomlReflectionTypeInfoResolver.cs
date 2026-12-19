@@ -911,6 +911,7 @@ internal static class TomlReflectionTypeInfoResolver
             // Members are tracked even when duplicate keys are allowed: a table or an array of tables that a header
             // reopens is continued, not replaced.
             var seen = new bool[_members.Count];
+            HashSet<string>? extensionKeys = null;
 
             reader.Read(); // first property or end
             while (reader.TokenType != TomlTokenType.EndTable)
@@ -980,9 +981,7 @@ internal static class TomlReflectionTypeInfoResolver
 
                 if (_extensionDataIndex != -1)
                 {
-                    var extensionDictionary = EnsureExtensionDataDictionary(instance);
-                    var extensionValue = ReadExtensionValue(reader);
-                    extensionDictionary[name] = extensionValue;
+                    ReadExtensionValue(reader, EnsureExtensionDataDictionary(instance), name, ref extensionKeys);
                     continue;
                 }
 
@@ -1236,15 +1235,11 @@ internal static class TomlReflectionTypeInfoResolver
             return (IDictionary)Activator.CreateInstance(fallbackType)!;
         }
 
-        private object? ReadExtensionValue(TomlReader reader)
+        private void ReadExtensionValue(TomlReader reader, IDictionary extensionData, string name, ref HashSet<string>? readKeys)
         {
-            if (_extensionDataValueType == typeof(object))
-            {
-                return TomlUntypedObjectConverter.ReadValue(reader);
-            }
-
             var typeInfo = reader.ResolveTypeInfo(_extensionDataValueType!);
-            return typeInfo.ReadAsObject(reader);
+            var existingValue = extensionData.Contains(name) ? extensionData[name] : null;
+            extensionData[name] = TomlTableHeaderExtensionHelper.ReadExtensionDataValue(reader, name, existingValue, typeInfo, ref readKeys);
         }
 
         private object ReadWithConstructor(TomlReader reader, TomlSourceSpan? tableStartSpan)
@@ -1260,6 +1255,7 @@ internal static class TomlReflectionTypeInfoResolver
             var memberValues = new object?[_members.Count];
             var memberSeen = new bool[_members.Count];
             Dictionary<string, object?>? extensionData = null;
+            HashSet<string>? extensionKeys = null;
 
             reader.Read(); // first property or end
             while (reader.TokenType != TomlTokenType.EndTable)
@@ -1396,6 +1392,14 @@ internal static class TomlReflectionTypeInfoResolver
                     }
 
                     memberValues[memberIndex] = value;
+                    continue;
+                }
+
+                if (_extensionDataIndex != -1)
+                {
+                    // The instance does not exist yet: its extension data is filled once it is created.
+                    extensionData ??= new Dictionary<string, object?>(StringComparer.Ordinal);
+                    ReadExtensionValue(reader, extensionData, name, ref extensionKeys);
                     continue;
                 }
 
