@@ -131,6 +131,39 @@ public sealed class ReopenedTableArrayConstructorRoot
     public ReopenedTableArrayOther? Other { get; set; }
 }
 
+public sealed record ReopenedTableArrayInitItem
+{
+    public long N { get; init; }
+
+    public ReopenedTableArrayInitMeta? Meta { get; init; }
+
+    public List<ReopenedTableArrayInitMeta>? Parts { get; init; }
+}
+
+public sealed record ReopenedTableArrayInitMeta
+{
+    public long M { get; init; }
+}
+
+public sealed record ReopenedTableArrayInitRequired
+{
+    [JsonRequired]
+    public long Id { get; init; }
+
+    public ReopenedTableArrayInitMeta? Meta { get; init; }
+}
+
+public sealed record ReopenedTableArrayInitRoot
+{
+    public List<ReopenedTableArrayInitItem>? List { get; init; }
+
+    public ReopenedTableArrayInitItem? Single { get; init; }
+
+    public ReopenedTableArrayInitRequired? Required { get; init; }
+
+    public ReopenedTableArrayOther? Other { get; init; }
+}
+
 /// <summary>
 /// A type with more than 64 members, which source-generated metadata tracks in an array and not in a bit mask.
 /// </summary>
@@ -277,6 +310,7 @@ public sealed class ReopenedTableArrayLargeRoot
 [TomlSerializable(typeof(ReopenedTableArrayRoot))]
 [TomlSerializable(typeof(ReopenedTableArrayConstructorRoot))]
 [TomlSerializable(typeof(ReopenedTableArrayLargeRoot))]
+[TomlSerializable(typeof(ReopenedTableArrayInitRoot))]
 internal partial class TestReopenedTableArrayContext : TomlSerializerContext
 {
 }
@@ -285,6 +319,7 @@ internal partial class TestReopenedTableArrayContext : TomlSerializerContext
 [TomlSerializable(typeof(ReopenedTableArrayRoot))]
 [TomlSerializable(typeof(ReopenedTableArrayConstructorRoot))]
 [TomlSerializable(typeof(ReopenedTableArrayLargeRoot))]
+[TomlSerializable(typeof(ReopenedTableArrayInitRoot))]
 internal partial class TestReopenedTableArrayIgnoreCaseContext : TomlSerializerContext
 {
 }
@@ -295,6 +330,7 @@ internal partial class TestReopenedTableArrayIgnoreCaseContext : TomlSerializerC
 [TomlSerializable(typeof(ReopenedTableArrayRoot))]
 [TomlSerializable(typeof(ReopenedTableArrayConstructorRoot))]
 [TomlSerializable(typeof(ReopenedTableArrayLargeRoot))]
+[TomlSerializable(typeof(ReopenedTableArrayInitRoot))]
 internal partial class TestReopenedTableArrayLastWinsContext : TomlSerializerContext
 {
 }
@@ -711,6 +747,51 @@ public class NewApiReopenedTableArrayTests
 
         Assert.That(root.NotPopulated, Is.Empty);
         Assert.That(root.Other!.N, Is.EqualTo(2));
+    }
+
+    [Test]
+    public void InitOnlyElement_KeepsMembersWhenSubtableIsAddedToLastElement([Values] Mode mode)
+    {
+        const string toml = "[[list]]\nn = 1\n\n[[list]]\nn = 2\n\n[other]\nn = 3\n\n[list.meta]\nm = 4\n";
+
+        var root = Deserialize<ReopenedTableArrayInitRoot>(mode, toml);
+
+        Assert.That(root.List!.Select(static item => item.N), Is.EqualTo(new long[] { 1, 2 }));
+        Assert.That(root.List!.Select(static item => item.Meta?.M), Is.EqualTo(new long?[] { null, 4 }));
+    }
+
+    [Test]
+    public void InitOnlyElement_KeepsElementsReopenedInsideLastElement([Values] Mode mode)
+    {
+        const string toml = "[[list]]\nn = 1\n\n[[list.parts]]\nm = 1\n\n[other]\nn = 2\n\n[[list.parts]]\nm = 3\n";
+
+        var root = Deserialize<ReopenedTableArrayInitRoot>(mode, toml);
+
+        var item = root.List!.Single();
+        Assert.That(item.N, Is.EqualTo(1));
+        Assert.That(item.Parts!.Select(static part => part.M), Is.EqualTo(new long[] { 1, 3 }));
+    }
+
+    [Test]
+    public void InitOnlyTable_KeepsMembersWhenReopenedThroughItsParent([Values] Mode mode)
+    {
+        const string toml = "[single]\nn = 1\n\n[other]\nn = 2\n\n[single.meta]\nm = 3\n";
+
+        var root = Deserialize<ReopenedTableArrayInitRoot>(mode, toml);
+
+        Assert.That(root.Single!.N, Is.EqualTo(1));
+        Assert.That(root.Single.Meta!.M, Is.EqualTo(3));
+    }
+
+    [Test]
+    public void InitOnlyTable_DoesNotAskAgainForItsRequiredMembers([Values] Mode mode)
+    {
+        const string toml = "[required]\nid = 1\n\n[other]\nn = 2\n\n[required.meta]\nm = 3\n";
+
+        var root = Deserialize<ReopenedTableArrayInitRoot>(mode, toml);
+
+        Assert.That(root.Required!.Id, Is.EqualTo(1));
+        Assert.That(root.Required.Meta!.M, Is.EqualTo(3));
     }
 
     [TestCase(Mode.Reflection, "single = { n = 1 }\n[single.meta]\nm = 2\n")]
