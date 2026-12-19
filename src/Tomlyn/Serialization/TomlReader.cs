@@ -202,6 +202,18 @@ public sealed class TomlReader
     internal TokenKind CurrentStringTokenKind => _currentStringTokenKind;
 
     /// <summary>
+    /// Gets whether the reader is on a table or an array of tables opened by a header or a dotted key that the parser
+    /// knows to be its first one. A value already read for the same key then comes from a key/value entry, which
+    /// nothing can extend.
+    /// </summary>
+    /// <remarks>
+    /// The parser only knows it when it rejects tables defined more than once
+    /// (<see cref="TomlDuplicateKeyHandling.Error"/>), and outside of inline tables.
+    /// </remarks>
+    internal bool IsFirstTableDefinition
+        => _tokenType is TomlTokenType.StartTable or TomlTokenType.StartArray && TomlParseEventData.UnpackIsFirstTableDefinition(_currentData);
+
+    /// <summary>
     /// Advances the reader to the next token.
     /// </summary>
     public bool Read()
@@ -267,6 +279,7 @@ public sealed class TomlReader
                 break;
             case TomlParseEventKind.StartTable:
                 _tokenType = TomlTokenType.StartTable;
+                _currentData = parseEvent.Data;
                 break;
             case TomlParseEventKind.EndTable:
                 _tokenType = TomlTokenType.EndTable;
@@ -279,6 +292,7 @@ public sealed class TomlReader
                 break;
             case TomlParseEventKind.StartArray:
                 _tokenType = TomlTokenType.StartArray;
+                _currentData = parseEvent.Data;
                 break;
             case TomlParseEventKind.EndArray:
                 _tokenType = TomlTokenType.EndArray;

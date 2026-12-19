@@ -871,7 +871,7 @@ internal static class TomlReflectionTypeInfoResolver
             }
 
             var instance = CreateInstance();
-            return ReadIntoExistingInstance(reader, instance, tableStartSpan, invokeDeserializingCallback: true);
+            return ReadIntoExistingInstance(reader, instance, tableStartSpan, isHeaderExtension: false);
         }
 
         public override object? ReadInto(TomlReader reader, object? existingValue)
@@ -888,12 +888,16 @@ internal static class TomlReflectionTypeInfoResolver
                 throw reader.CreateException($"Expected {TomlTokenType.StartTable} token but was {reader.TokenType}.");
             }
 
-            return ReadIntoExistingInstance(reader, existingValue, reader.CurrentSpan, invokeDeserializingCallback: true);
+            var isHeaderExtension = reader.OperationState.TakeHeaderExtension(existingValue);
+            return ReadIntoExistingInstance(reader, existingValue, reader.CurrentSpan, isHeaderExtension);
         }
 
-        private object ReadIntoExistingInstance(TomlReader reader, object instance, TomlSourceSpan? tableStartSpan, bool invokeDeserializingCallback)
+        // isHeaderExtension: a table header or a dotted key reopens the table of the instance, which an earlier
+        // definition read. Its required members are already there, and a member that a header reopens in turn is
+        // continued.
+        private object ReadIntoExistingInstance(TomlReader reader, object instance, TomlSourceSpan? tableStartSpan, bool isHeaderExtension)
         {
-            if (invokeDeserializingCallback && _invokeOnDeserializing)
+            if (_invokeOnDeserializing)
             {
                 ((ITomlOnDeserializing)instance).OnTomlDeserializing();
             }
@@ -904,8 +908,9 @@ internal static class TomlReflectionTypeInfoResolver
                 propertiesMetadata = new TomlPropertiesMetadata();
             }
 
-            var needsSeen = Options.DuplicateKeyHandling == TomlDuplicateKeyHandling.Error || _hasRequiredMembers;
-            var seen = needsSeen ? new bool[_members.Count] : null;
+            // Members are tracked even when duplicate keys are allowed: a table or an array of tables that a header
+            // reopens is continued, not replaced.
+            var seen = new bool[_members.Count];
 
             reader.Read(); // first property or end
             while (reader.TokenType != TomlTokenType.EndTable)
@@ -930,22 +935,23 @@ internal static class TomlReflectionTypeInfoResolver
                         continue;
                     }
 
-                    if (seen is not null && seen[memberIndex])
+                    if (seen[memberIndex] || isHeaderExtension)
                     {
                         if (TryReadTableHeaderExtension(reader, instance, member))
                         {
+                            seen[memberIndex] = true;
                             continue;
                         }
 
-                        throw reader.CreateException($"Duplicate key '{name}' was encountered.");
+                        if (seen[memberIndex] && Options.DuplicateKeyHandling == TomlDuplicateKeyHandling.Error)
+                        {
+                            throw reader.CreateException($"Duplicate key '{name}' was encountered.");
+                        }
                     }
 
-                    if (seen is not null)
-                    {
-                        seen[memberIndex] = true;
-                    }
+                    seen[memberIndex] = true;
 
-                    if (member.Setter is null && member.ObjectCreationHandling != JsonObjectCreationHandling.Populate && !member.HasSingleOrArray)
+                    if (!IsReadIntoInstance(member))
                     {
                         reader.Skip();
                         continue;
@@ -986,7 +992,7 @@ internal static class TomlReflectionTypeInfoResolver
             var endTableSpan = reader.CurrentSpan;
             reader.Read(); // consume EndTable
 
-            if (seen is not null)
+            if (_hasRequiredMembers && !isHeaderExtension)
             {
                 ValidateRequiredMembers(seen, endTableSpan ?? tableStartSpan);
             }
@@ -1003,6 +1009,12 @@ internal static class TomlReflectionTypeInfoResolver
 
             return instance;
         }
+
+        /// <summary>
+        /// Gets whether a key sets the member of an existing instance: a member without a setter is only populated.
+        /// </summary>
+        private static bool IsReadIntoInstance(MemberModel member)
+            => member.Setter is not null || member.ObjectCreationHandling == JsonObjectCreationHandling.Populate || member.HasSingleOrArray;
 
         private object? ReadMemberValue(TomlReader reader, object instance, MemberModel member)
         {
@@ -1271,7 +1283,7 @@ internal static class TomlReflectionTypeInfoResolver
 
                 if (_parameterIndexByName is not null && _parameterIndexByName.TryGetValue(name, out var parameterIndex))
                 {
-                    if (ctorSeen[parameterIndex] && Options.DuplicateKeyHandling == TomlDuplicateKeyHandling.Error)
+                    if (ctorSeen[parameterIndex])
                     {
                         var duplicateBinding = _parameters[parameterIndex];
                         if (TryReadTableHeaderExtension(reader, ctorArgs, parameterIndex, duplicateBinding.ParameterType, out var updatedArgument))
@@ -1286,7 +1298,10 @@ internal static class TomlReflectionTypeInfoResolver
                             continue;
                         }
 
-                        throw reader.CreateException($"Duplicate key '{name}' was encountered.");
+                        if (Options.DuplicateKeyHandling == TomlDuplicateKeyHandling.Error)
+                        {
+                            throw reader.CreateException($"Duplicate key '{name}' was encountered.");
+                        }
                     }
 
                     ctorSeen[parameterIndex] = true;
@@ -1332,7 +1347,7 @@ internal static class TomlReflectionTypeInfoResolver
 
                 if (_indexByName.TryGetValue(name, out var memberIndex))
                 {
-                    if (memberSeen[memberIndex] && Options.DuplicateKeyHandling == TomlDuplicateKeyHandling.Error)
+                    if (memberSeen[memberIndex])
                     {
                         var duplicateMember = _members[memberIndex];
                         if (TryReadTableHeaderExtension(reader, memberValues, memberIndex, duplicateMember))
@@ -1340,7 +1355,10 @@ internal static class TomlReflectionTypeInfoResolver
                             continue;
                         }
 
-                        throw reader.CreateException($"Duplicate key '{name}' was encountered.");
+                        if (Options.DuplicateKeyHandling == TomlDuplicateKeyHandling.Error)
+                        {
+                            throw reader.CreateException($"Duplicate key '{name}' was encountered.");
+                        }
                     }
 
                     memberSeen[memberIndex] = true;
@@ -1492,9 +1510,16 @@ internal static class TomlReflectionTypeInfoResolver
 
         private bool TryReadTableHeaderExtension(TomlReader reader, object instance, MemberModel member)
         {
-            if (member.Converter is not null)
+            if (member.Converter is not null || !TomlTableHeaderExtensionHelper.IsTableHeaderExtension(reader))
             {
                 return false;
+            }
+
+            // A member that keys do not set is skipped again, so that it does not end up with a part of its table.
+            if (!IsReadIntoInstance(member))
+            {
+                reader.Skip();
+                return true;
             }
 
             var existingValue = member.Getter(instance);
@@ -1538,9 +1563,16 @@ internal static class TomlReflectionTypeInfoResolver
 
         private bool TryReadTableHeaderExtension(TomlReader reader, object?[] values, int index, MemberModel member)
         {
-            if (member.Converter is not null)
+            if (member.Converter is not null || !TomlTableHeaderExtensionHelper.IsTableHeaderExtension(reader))
             {
                 return false;
+            }
+
+            // A member that keys do not set is skipped again, as its first definition was.
+            if (member.Setter is null && !member.HasSingleOrArray)
+            {
+                reader.Skip();
+                return true;
             }
 
             if (!TryReadTableHeaderExtension(reader, values, index, member.MemberType, out var populatedValue))

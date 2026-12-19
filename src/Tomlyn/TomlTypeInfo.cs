@@ -71,6 +71,28 @@ public abstract class TomlTypeInfo
         ArgumentGuard.ThrowIfNull(reader, nameof(reader));
         return ReadAsObject(reader);
     }
+
+    /// <summary>
+    /// Reads a table or an array of tables that a table header or a dotted key reopens, into the value already read
+    /// for the same key.
+    /// </summary>
+    /// <param name="reader">The TOML reader, on the start of the reopened table or array of tables.</param>
+    /// <param name="existingValue">The value already read for the key.</param>
+    /// <param name="value">The value to keep for the key: it differs from <paramref name="existingValue"/> for a type that cannot be changed in place.</param>
+    /// <returns><c>false</c> when <paramref name="existingValue"/> cannot be continued: nothing was read and the key is a duplicate.</returns>
+    internal virtual bool TryReadHeaderExtension(TomlReader reader, object existingValue, out object? value)
+    {
+        // Only a table is continued by default: an array is complete unless the metadata knows how to add to it.
+        if (reader.TokenType != TomlTokenType.StartTable)
+        {
+            value = existingValue;
+            return false;
+        }
+
+        reader.OperationState.BeginHeaderExtension(existingValue);
+        value = ReadInto(reader, existingValue);
+        return true;
+    }
 }
 
 /// <summary>

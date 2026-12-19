@@ -50,6 +50,10 @@ internal sealed class TomlNullableTypeInfo<T> : TomlTypeInfo<T?>
 
         return Read(reader);
     }
+
+    // A boxed nullable value is its boxed value: the inner metadata continues it as it is.
+    internal override bool TryReadHeaderExtension(TomlReader reader, object existingValue, out object? value)
+        => _inner.TryReadHeaderExtension(reader, existingValue, out value);
 }
 
 internal sealed class TomlNullableTypeInfoWithUntypedInner<T> : TomlTypeInfo<T?>
@@ -87,6 +91,10 @@ internal sealed class TomlNullableTypeInfoWithUntypedInner<T> : TomlTypeInfo<T?>
         ArgumentGuard.ThrowIfNull(reader, nameof(reader));
         return _inner.ReadInto(reader, existingValue);
     }
+
+    // A boxed nullable value is its boxed value: the inner metadata continues it as it is.
+    internal override bool TryReadHeaderExtension(TomlReader reader, object existingValue, out object? value)
+        => _inner.TryReadHeaderExtension(reader, existingValue, out value);
 }
 
 internal sealed class TomlUntypedNullableTypeInfo : TomlTypeInfo
@@ -129,4 +137,8 @@ internal sealed class TomlUntypedNullableTypeInfo : TomlTypeInfo
 
         return ReadAsObject(reader);
     }
+
+    // A boxed nullable value is its boxed value: the inner metadata continues it as it is.
+    internal override bool TryReadHeaderExtension(TomlReader reader, object existingValue, out object? value)
+        => _inner.TryReadHeaderExtension(reader, existingValue, out value);
 }

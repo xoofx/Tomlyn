@@ -980,10 +980,9 @@ public sealed class TomlSerializerContextGenerator : IIncrementalGenerator
                 builder.AppendLine("            ((global::Tomlyn.Serialization.ITomlOnDeserializing)value).OnTomlDeserializing();");
             }
             var hasRequiredMembers = poco.Members.Any(static m => m.IsRequired);
-            var throwOnDuplicate = ShouldThrowOnDuplicate(model.Options);
             if (poco.Members.Length <= 64)
             {
-                if (poco.Members.Length > 0 && (throwOnDuplicate || hasRequiredMembers))
+                if (poco.Members.Length > 0)
                 {
                     builder.AppendLine("            ulong seenMask = 0;");
                 }
@@ -1003,10 +1002,7 @@ public sealed class TomlSerializerContextGenerator : IIncrementalGenerator
             }
             else
             {
-                if (throwOnDuplicate || hasRequiredMembers)
-                {
-                    builder.Append("            var seen = new bool[").Append(poco.Members.Length.ToString(CultureInfo.InvariantCulture)).AppendLine("];");
-                }
+                builder.Append("            var seen = new bool[").Append(poco.Members.Length.ToString(CultureInfo.InvariantCulture)).AppendLine("];");
             }
             builder.AppendLine("            reader.Read();");
             builder.AppendLine("            while (reader.TokenType != TomlTokenType.EndTable)");
@@ -1016,11 +1012,11 @@ public sealed class TomlSerializerContextGenerator : IIncrementalGenerator
             {
                 builder.AppendLine("                var name = reader.PropertyName!;");
                 builder.AppendLine("                reader.Read();");
-                EmitMemberDispatch(builder, poco, ignoreCase: true, model.Options);
+                EmitMemberDispatch(builder, poco, ignoreCase: true, model.Options, continuesExistingInstance: false);
             }
             else
             {
-                EmitMemberDispatch(builder, poco, ignoreCase: false, model.Options);
+                EmitMemberDispatch(builder, poco, ignoreCase: false, model.Options, continuesExistingInstance: false);
             }
             builder.AppendLine("            }");
             builder.AppendLine("            var endTableSpan = reader.CurrentSpan;");
@@ -1202,7 +1198,7 @@ public sealed class TomlSerializerContextGenerator : IIncrementalGenerator
         // Required/duplicate tracking for members.
         if (useSeenMask)
         {
-            if (poco.Members.Length > 0 && (throwOnDuplicate || hasRequiredMembers))
+            if (poco.Members.Length > 0)
             {
                 builder.AppendLine("            ulong seenMask = 0;");
             }
@@ -1223,10 +1219,7 @@ public sealed class TomlSerializerContextGenerator : IIncrementalGenerator
         }
         else
         {
-            if (throwOnDuplicate || hasRequiredMembers)
-            {
-                builder.Append("            var seen = new bool[").Append(poco.Members.Length.ToString(CultureInfo.InvariantCulture)).AppendLine("];");
-            }
+            builder.Append("            var seen = new bool[").Append(poco.Members.Length.ToString(CultureInfo.InvariantCulture)).AppendLine("];");
         }
 
         builder.AppendLine("            reader.Read();");
@@ -1268,18 +1261,15 @@ public sealed class TomlSerializerContextGenerator : IIncrementalGenerator
             wroteAnyCondition = true;
             builder.Append("                    ").Append(prefix).Append("(string.Equals(name, \"").Append(EscapeStringLiteral(parameter.KeyName)).Append("\", ").Append(comparison).AppendLine("))");
             builder.AppendLine("                    {");
-            if (throwOnDuplicate)
-            {
-                builder.AppendLine("                        if (__argSeen" + i.ToString(CultureInfo.InvariantCulture) + ")");
-                builder.AppendLine("                        {");
-                if (CanEmitTableHeaderExtension(parameter.ParameterType))
-                {
-                    EmitRepeatedTableExtensionIntoTarget(builder, parameter.ParameterType, "__arg" + i.ToString(CultureInfo.InvariantCulture), "__arg" + i.ToString(CultureInfo.InvariantCulture), "                            ");
-                }
-                builder.AppendLine("                            throw reader.CreateException($\"Duplicate key '{name}' was encountered.\");");
-                builder.AppendLine("                        }");
-            }
-            builder.Append("                        __argSeen").Append(i.ToString(CultureInfo.InvariantCulture)).AppendLine(" = true;");
+            EmitRepeatedKeyCheck(
+                builder,
+                "                        ",
+                "__argSeen" + i.ToString(CultureInfo.InvariantCulture),
+                "__argSeen" + i.ToString(CultureInfo.InvariantCulture) + " = true;",
+                readerIsOnPropertyName: false,
+                throwOnDuplicate,
+                continuesExistingInstance: false,
+                GetConstructorParameterContinuation(builder, poco, parameter, i));
             if (parameter.LinkedMemberIndex >= 0 && parameter.LinkedMemberIndex < poco.Members.Length && poco.Members[parameter.LinkedMemberIndex].HasSingleOrArray)
             {
                 var linkedMember = poco.Members[parameter.LinkedMemberIndex];
@@ -1333,46 +1323,15 @@ public sealed class TomlSerializerContextGenerator : IIncrementalGenerator
             var existingExpression = member.CanSet
                 ? "__memberValue" + i.ToString(CultureInfo.InvariantCulture)
                 : GetLinkedParameterExpression(i);
-            if (useSeenMask)
-            {
-                if (throwOnDuplicate)
-                {
-                    builder.Append("                        const ulong bit = 1UL << ").Append(i.ToString(CultureInfo.InvariantCulture)).AppendLine(";");
-                    builder.AppendLine("                        if ((seenMask & bit) != 0)");
-                    builder.AppendLine("                        {");
-                    if (existingExpression is not null && CanEmitTableHeaderExtension(member.Type))
-                    {
-                        EmitRepeatedTableExtensionIntoTarget(builder, member.Type, existingExpression, existingExpression, "                            ");
-                    }
-                    builder.AppendLine("                            throw reader.CreateException($\"Duplicate key '{name}' was encountered.\");");
-                    builder.AppendLine("                        }");
-                    builder.AppendLine("                        seenMask |= bit;");
-                }
-                else if (member.IsRequired)
-                {
-                    builder.Append("                        const ulong bit = 1UL << ").Append(i.ToString(CultureInfo.InvariantCulture)).AppendLine(";");
-                    builder.AppendLine("                        seenMask |= bit;");
-                }
-            }
-            else
-            {
-                if (throwOnDuplicate)
-                {
-                    builder.Append("                        if (seen[").Append(i.ToString(CultureInfo.InvariantCulture)).AppendLine("])");
-                    builder.AppendLine("                        {");
-                    if (existingExpression is not null && CanEmitTableHeaderExtension(member.Type))
-                    {
-                        EmitRepeatedTableExtensionIntoTarget(builder, member.Type, existingExpression, existingExpression, "                            ");
-                    }
-                    builder.AppendLine("                            throw reader.CreateException($\"Duplicate key '{name}' was encountered.\");");
-                    builder.AppendLine("                        }");
-                    builder.Append("                        seen[").Append(i.ToString(CultureInfo.InvariantCulture)).AppendLine("] = true;");
-                }
-                else if (member.IsRequired)
-                {
-                    builder.Append("                        seen[").Append(i.ToString(CultureInfo.InvariantCulture)).AppendLine("] = true;");
-                }
-            }
+            EmitRepeatedKeyCheck(
+                builder,
+                "                        ",
+                GetMemberSeenExpression(i, useSeenMask),
+                GetMemberMarkSeenStatement(i, useSeenMask),
+                readerIsOnPropertyName: false,
+                throwOnDuplicate,
+                continuesExistingInstance: false,
+                GetConstructorMemberContinuation(builder, member, existingExpression));
 
             if (!member.CanSet && !member.HasSingleOrArray)
             {
@@ -1478,21 +1437,15 @@ public sealed class TomlSerializerContextGenerator : IIncrementalGenerator
                 if (action.IsParameter)
                 {
                     var parameter = ctor.Parameters[action.Index];
-                    if (throwOnDuplicate)
-                    {
-                        builder.Append("                                    if (__argSeen").Append(action.Index.ToString(CultureInfo.InvariantCulture)).AppendLine(")");
-                        builder.AppendLine("                                    {");
-                        builder.AppendLine("                                        var __duplicateName = reader.PropertyName!;");
-                        builder.AppendLine("                                        reader.Read();");
-                        if (CanEmitTableHeaderExtension(parameter.ParameterType))
-                        {
-                            EmitRepeatedTableExtensionIntoTarget(builder, parameter.ParameterType, "__arg" + action.Index.ToString(CultureInfo.InvariantCulture), "__arg" + action.Index.ToString(CultureInfo.InvariantCulture), "                                        ");
-                        }
-                        builder.AppendLine("                                        throw reader.CreateException($\"Duplicate key '{__duplicateName}' was encountered.\");");
-                        builder.AppendLine("                                    }");
-                    }
-                    builder.Append("                                    __argSeen").Append(action.Index.ToString(CultureInfo.InvariantCulture)).AppendLine(" = true;");
-                    builder.AppendLine("                                    reader.Read();");
+                    EmitRepeatedKeyCheck(
+                        builder,
+                        "                                    ",
+                        "__argSeen" + action.Index.ToString(CultureInfo.InvariantCulture),
+                        "__argSeen" + action.Index.ToString(CultureInfo.InvariantCulture) + " = true;",
+                        readerIsOnPropertyName: true,
+                        throwOnDuplicate,
+                        continuesExistingInstance: false,
+                        GetConstructorParameterContinuation(builder, poco, parameter, action.Index));
                     if (parameter.LinkedMemberIndex >= 0 && parameter.LinkedMemberIndex < poco.Members.Length && poco.Members[parameter.LinkedMemberIndex].HasSingleOrArray)
                     {
                         var linkedMember = poco.Members[parameter.LinkedMemberIndex];
@@ -1542,52 +1495,15 @@ public sealed class TomlSerializerContextGenerator : IIncrementalGenerator
                     var existingExpression = member.CanSet
                         ? "__memberValue" + action.Index.ToString(CultureInfo.InvariantCulture)
                         : GetLinkedParameterExpression(action.Index);
-                    if (useSeenMask)
-                    {
-                        if (throwOnDuplicate)
-                        {
-                            builder.Append("                                    const ulong bit = 1UL << ").Append(action.Index.ToString(CultureInfo.InvariantCulture)).AppendLine(";");
-                            builder.AppendLine("                                    if ((seenMask & bit) != 0)");
-                            builder.AppendLine("                                    {");
-                            builder.AppendLine("                                        var __duplicateName = reader.PropertyName!;");
-                            builder.AppendLine("                                        reader.Read();");
-                            if (existingExpression is not null && CanEmitTableHeaderExtension(member.Type))
-                            {
-                                EmitRepeatedTableExtensionIntoTarget(builder, member.Type, existingExpression, existingExpression, "                                        ");
-                            }
-                            builder.AppendLine("                                        throw reader.CreateException($\"Duplicate key '{__duplicateName}' was encountered.\");");
-                            builder.AppendLine("                                    }");
-                            builder.AppendLine("                                    seenMask |= bit;");
-                        }
-                        else if (member.IsRequired)
-                        {
-                            builder.Append("                                    const ulong bit = 1UL << ").Append(action.Index.ToString(CultureInfo.InvariantCulture)).AppendLine(";");
-                            builder.AppendLine("                                    seenMask |= bit;");
-                        }
-                    }
-                    else
-                    {
-                        if (throwOnDuplicate)
-                        {
-                            builder.Append("                                    if (seen[").Append(action.Index.ToString(CultureInfo.InvariantCulture)).AppendLine("])");
-                            builder.AppendLine("                                    {");
-                            builder.AppendLine("                                        var __duplicateName = reader.PropertyName!;");
-                            builder.AppendLine("                                        reader.Read();");
-                            if (existingExpression is not null && CanEmitTableHeaderExtension(member.Type))
-                            {
-                                EmitRepeatedTableExtensionIntoTarget(builder, member.Type, existingExpression, existingExpression, "                                        ");
-                            }
-                            builder.AppendLine("                                        throw reader.CreateException($\"Duplicate key '{__duplicateName}' was encountered.\");");
-                            builder.AppendLine("                                    }");
-                            builder.Append("                                    seen[").Append(action.Index.ToString(CultureInfo.InvariantCulture)).AppendLine("] = true;");
-                        }
-                        else if (member.IsRequired)
-                        {
-                            builder.Append("                                    seen[").Append(action.Index.ToString(CultureInfo.InvariantCulture)).AppendLine("] = true;");
-                        }
-                    }
-
-                    builder.AppendLine("                                    reader.Read();");
+                    EmitRepeatedKeyCheck(
+                        builder,
+                        "                                    ",
+                        GetMemberSeenExpression(action.Index, useSeenMask),
+                        GetMemberMarkSeenStatement(action.Index, useSeenMask),
+                        readerIsOnPropertyName: true,
+                        throwOnDuplicate,
+                        continuesExistingInstance: false,
+                        GetConstructorMemberContinuation(builder, member, existingExpression));
                     if (!member.CanSet && !member.HasSingleOrArray)
                     {
                         builder.AppendLine("                                    reader.Skip();");
@@ -1925,16 +1841,16 @@ public sealed class TomlSerializerContextGenerator : IIncrementalGenerator
         builder.AppendLine("            }");
         builder.AppendLine("            if (reader.TokenType != TomlTokenType.StartTable) throw reader.CreateException($\"Expected {TomlTokenType.StartTable} token but was {reader.TokenType}.\");");
         builder.AppendLine("            var tableStartSpan = reader.CurrentSpan;");
+        builder.AppendLine("            var __isTableHeaderExtension = IsTableHeaderExtension(reader, existingValue);");
         if (callsOnDeserializing)
         {
             builder.AppendLine("            ((global::Tomlyn.Serialization.ITomlOnDeserializing)value).OnTomlDeserializing();");
         }
 
         var hasRequiredMembers = poco.Members.Any(static m => m.IsRequired);
-        var throwOnDuplicate = ShouldThrowOnDuplicate(options);
         if (poco.Members.Length <= 64)
         {
-            if (poco.Members.Length > 0 && (throwOnDuplicate || hasRequiredMembers))
+            if (poco.Members.Length > 0)
             {
                 builder.AppendLine("            ulong seenMask = 0;");
             }
@@ -1955,10 +1871,7 @@ public sealed class TomlSerializerContextGenerator : IIncrementalGenerator
         }
         else
         {
-            if (throwOnDuplicate || hasRequiredMembers)
-            {
-                builder.Append("            var seen = new bool[").Append(poco.Members.Length.ToString(CultureInfo.InvariantCulture)).AppendLine("];");
-            }
+            builder.Append("            var seen = new bool[").Append(poco.Members.Length.ToString(CultureInfo.InvariantCulture)).AppendLine("];");
         }
 
         builder.AppendLine("            reader.Read();");
@@ -1969,11 +1882,11 @@ public sealed class TomlSerializerContextGenerator : IIncrementalGenerator
         {
             builder.AppendLine("                var name = reader.PropertyName!;");
             builder.AppendLine("                reader.Read();");
-            EmitMemberDispatch(builder, poco, ignoreCase: true, options);
+            EmitMemberDispatch(builder, poco, ignoreCase: true, options, continuesExistingInstance: true);
         }
         else
         {
-            EmitMemberDispatch(builder, poco, ignoreCase: false, options);
+            EmitMemberDispatch(builder, poco, ignoreCase: false, options, continuesExistingInstance: true);
         }
         builder.AppendLine("            }");
         builder.AppendLine("            var endTableSpan = reader.CurrentSpan;");
@@ -1983,7 +1896,7 @@ public sealed class TomlSerializerContextGenerator : IIncrementalGenerator
         {
             if (poco.Members.Length <= 64)
             {
-                builder.AppendLine("            if (requiredMask != 0 && (seenMask & requiredMask) != requiredMask)");
+                builder.AppendLine("            if (!__isTableHeaderExtension && requiredMask != 0 && (seenMask & requiredMask) != requiredMask)");
                 builder.AppendLine("            {");
                 builder.AppendLine("                var span = endTableSpan ?? tableStartSpan;");
                 for (var i = 0; i < poco.Members.Length; i++)
@@ -2011,7 +1924,7 @@ public sealed class TomlSerializerContextGenerator : IIncrementalGenerator
             }
             else
             {
-                builder.AppendLine("            if (seen is not null)");
+                builder.AppendLine("            if (!__isTableHeaderExtension)");
                 builder.AppendLine("            {");
                 builder.AppendLine("                var span = endTableSpan ?? tableStartSpan;");
                 for (var i = 0; i < poco.Members.Length; i++)
@@ -2239,25 +2152,186 @@ public sealed class TomlSerializerContextGenerator : IIncrementalGenerator
         builder.Append(indent).AppendLine("}");
     }
 
-    private static void EmitRepeatedTableExtensionIntoTarget(StringBuilder builder, ITypeSymbol type, string existingExpression, string targetExpression, string indent)
+    /// <summary>
+    /// Emits the handling of a key whose member or constructor parameter was already read: a table or an array of
+    /// tables that a header reopens is continued, and any other value is a duplicate key.
+    /// </summary>
+    /// <param name="seenExpression">The expression that tells whether the key was already read.</param>
+    /// <param name="markSeenStatement">The statement that records the key as read.</param>
+    /// <param name="readerIsOnPropertyName">Whether the reader still has to move from the key to its value.</param>
+    /// <param name="continuesExistingInstance">
+    /// Whether the code populates an existing instance: when a header reopens its table, the members that the header
+    /// reopens in turn were read by the earlier definition, even though this read sees their key for the first time.
+    /// </param>
+    /// <param name="emitContinuation">Emits the statements that continue the value and move to the next key, if it can be continued.</param>
+    private static void EmitRepeatedKeyCheck(
+        StringBuilder builder,
+        string indent,
+        string seenExpression,
+        string markSeenStatement,
+        bool readerIsOnPropertyName,
+        bool throwOnDuplicate,
+        bool continuesExistingInstance,
+        Action<string>? emitContinuation)
+    {
+        // Nothing depends on the key having been read: its value replaces the previous one.
+        if (!throwOnDuplicate && emitContinuation is null)
+        {
+            if (readerIsOnPropertyName)
+            {
+                builder.Append(indent).AppendLine("reader.Read();");
+            }
+
+            builder.Append(indent).AppendLine(markSeenStatement);
+            return;
+        }
+
+        var innerIndent = indent + "    ";
+        builder.Append(indent).Append("if (").Append(seenExpression);
+        if (continuesExistingInstance && emitContinuation is not null)
+        {
+            builder.Append(" || __isTableHeaderExtension");
+        }
+
+        builder.AppendLine(")");
+        builder.Append(indent).AppendLine("{");
+        if (readerIsOnPropertyName)
+        {
+            // The name is only decoded for the error message, before the reader leaves the key.
+            if (throwOnDuplicate)
+            {
+                builder.Append(innerIndent).AppendLine("var __duplicateName = reader.PropertyName!;");
+            }
+
+            builder.Append(innerIndent).AppendLine("reader.Read();");
+        }
+
+        emitContinuation?.Invoke(innerIndent);
+        if (throwOnDuplicate)
+        {
+            builder.Append(innerIndent);
+            if (continuesExistingInstance && emitContinuation is not null)
+            {
+                builder.Append("if (").Append(seenExpression).Append(") ");
+            }
+
+            builder.Append("throw reader.CreateException($\"Duplicate key '{").Append(readerIsOnPropertyName ? "__duplicateName" : "name").AppendLine("}' was encountered.\");");
+        }
+
+        builder.Append(indent).AppendLine("}");
+        if (readerIsOnPropertyName)
+        {
+            builder.Append(indent).AppendLine("else");
+            builder.Append(indent).AppendLine("{");
+            builder.Append(innerIndent).AppendLine("reader.Read();");
+            builder.Append(indent).AppendLine("}");
+        }
+
+        builder.Append(indent).AppendLine(markSeenStatement);
+    }
+
+    private static string GetMemberSeenExpression(int index, bool useSeenMask)
+        => useSeenMask
+            ? "(seenMask & (1UL << " + index.ToString(CultureInfo.InvariantCulture) + ")) != 0"
+            : "seen[" + index.ToString(CultureInfo.InvariantCulture) + "]";
+
+    private static string GetMemberMarkSeenStatement(int index, bool useSeenMask)
+        => useSeenMask
+            ? "seenMask |= 1UL << " + index.ToString(CultureInfo.InvariantCulture) + ";"
+            : "seen[" + index.ToString(CultureInfo.InvariantCulture) + "] = true;";
+
+    /// <summary>
+    /// Gets how the member of an existing instance is continued when a header reopens its table or array of tables.
+    /// </summary>
+    private static Action<string>? GetMemberContinuation(StringBuilder builder, PocoMember member, SourceGenOptions options)
+    {
+        if (!CanEmitTableHeaderExtension(member.Type))
+        {
+            return null;
+        }
+
+        var memberAccess = "value." + member.MemberName;
+        if (member.CanSet)
+        {
+            return indent => EmitTableHeaderContinuation(builder, indent, member.Type, memberAccess, afterAssignment: null);
+        }
+
+        if (!member.Type.IsValueType && (member.HasSingleOrArray || GetPopulateConditionExpression(member, options) is not null))
+        {
+            return indent => EmitTableHeaderContinuationIntoReadOnlyMember(builder, indent, member);
+        }
+
+        return indent => EmitTableHeaderSkip(builder, indent);
+    }
+
+    /// <summary>
+    /// Gets how a member buffered for a constructor is continued when a header reopens its table or array of tables.
+    /// </summary>
+    /// <param name="existingExpression">The local that holds the value read for the member, if any.</param>
+    private static Action<string>? GetConstructorMemberContinuation(StringBuilder builder, PocoMember member, string? existingExpression)
+    {
+        if (existingExpression is not null)
+        {
+            return CanEmitTableHeaderExtension(member.Type)
+                ? indent => EmitTableHeaderContinuation(builder, indent, member.Type, existingExpression, afterAssignment: null)
+                : null;
+        }
+
+        return !member.CanSet && !member.HasSingleOrArray
+            ? indent => EmitTableHeaderSkip(builder, indent)
+            : null;
+    }
+
+    /// <summary>
+    /// Gets how a constructor argument is continued when a header reopens its table or array of tables.
+    /// </summary>
+    private static Action<string>? GetConstructorParameterContinuation(StringBuilder builder, PocoShape poco, PocoConstructorParameter parameter, int parameterIndex)
+    {
+        if (!CanEmitTableHeaderExtension(parameter.ParameterType))
+        {
+            return null;
+        }
+
+        var argument = "__arg" + parameterIndex.ToString(CultureInfo.InvariantCulture);
+
+        // A continued array is a new instance: the member that shares the argument has to follow it.
+        string? afterAssignment = null;
+        if (parameter.LinkedMemberIndex >= 0 && parameter.LinkedMemberIndex < poco.Members.Length)
+        {
+            var linkedMember = poco.Members[parameter.LinkedMemberIndex];
+            if (linkedMember.CanSet && SymbolEqualityComparer.Default.Equals(linkedMember.Type, parameter.ParameterType))
+            {
+                afterAssignment = "__memberValue" + parameter.LinkedMemberIndex.ToString(CultureInfo.InvariantCulture) + " = " + argument + ";";
+            }
+        }
+
+        return indent => EmitTableHeaderContinuation(builder, indent, parameter.ParameterType, argument, afterAssignment);
+    }
+
+    private static void EmitTableHeaderContinuation(StringBuilder builder, string indent, ITypeSymbol type, string valueExpression, string? afterAssignment)
     {
         var typeName = type.ToDisplayString(FullyQualifiedNullableFormat);
-        builder.Append(indent).Append("if (reader.TokenType == TomlTokenType.StartTable && reader.CurrentSpan is null && ").Append(existingExpression).AppendLine(" is not null)");
+
+        // Only a table or an array opened by a header has no span: the test keeps a scalar from being boxed.
+        builder.Append(indent).Append("if (reader.CurrentSpan is null && TryReadTableHeaderExtension(reader, ").Append(GetTypeInfoAccess(type)).Append(", ").Append(valueExpression).AppendLine(", out var __tableExtension))");
         builder.Append(indent).AppendLine("{");
-        builder.Append(indent).Append("    var __tableExtension = ").Append(GetTypeInfoAccess(type)).Append(".ReadInto(reader, ").Append(existingExpression).AppendLine(");");
-        builder.Append(indent).Append("    ").Append(targetExpression).Append(" = (").Append(typeName).AppendLine(")__tableExtension!;");
+        builder.Append(indent).Append("    ").Append(valueExpression).Append(" = (").Append(typeName).AppendLine(")__tableExtension!;");
+        if (afterAssignment is not null)
+        {
+            builder.Append(indent).Append("    ").AppendLine(afterAssignment);
+        }
+
         builder.Append(indent).AppendLine("    continue;");
         builder.Append(indent).AppendLine("}");
     }
 
-    private static void EmitRepeatedTableExtensionIntoReadOnlyMember(StringBuilder builder, PocoMember member, string indent)
+    private static void EmitTableHeaderContinuationIntoReadOnlyMember(StringBuilder builder, string indent, PocoMember member)
     {
         var memberAccess = "value." + member.MemberName;
         var memberTypeName = member.Type.ToDisplayString(FullyQualifiedNullableFormat);
-        builder.Append(indent).Append("if (reader.TokenType == TomlTokenType.StartTable && reader.CurrentSpan is null && ").Append(memberAccess).AppendLine(" is not null)");
+        builder.Append(indent).Append("if (reader.CurrentSpan is null && TryReadTableHeaderExtension(reader, ").Append(GetTypeInfoAccess(member.Type)).Append(", ").Append(memberAccess).AppendLine(", out var __tableExtension))");
         builder.Append(indent).AppendLine("{");
-        builder.Append(indent).Append("    var __tableExtension = ").Append(GetTypeInfoAccess(member.Type)).Append(".ReadInto(reader, ").Append(memberAccess).AppendLine(");");
-        builder.Append(indent).Append("    if (!object.ReferenceEquals(").Append(memberAccess).Append(", __tableExtension))").AppendLine();
+        builder.Append(indent).Append("    if (!object.ReferenceEquals(").Append(memberAccess).AppendLine(", __tableExtension))");
         builder.Append(indent).AppendLine("    {");
         builder.Append(indent).Append("        throw new TomlException($\"Member '").Append(EscapeStringLiteral(member.MemberName))
             .Append("' on '{value.GetType().FullName}' cannot be extended by an additional TOML table definition because '")
@@ -2268,7 +2342,31 @@ public sealed class TomlSerializerContextGenerator : IIncrementalGenerator
         builder.Append(indent).AppendLine("}");
     }
 
-    private static bool CanEmitTableHeaderExtension(ITypeSymbol type) => !type.IsValueType;
+    /// <summary>
+    /// Emits the skip of a reopened table or array of tables for a member that keys do not set, so that it does not
+    /// end up with a part of its value.
+    /// </summary>
+    private static void EmitTableHeaderSkip(StringBuilder builder, string indent)
+    {
+        builder.Append(indent).AppendLine("if (reader.CurrentSpan is null && (reader.TokenType == TomlTokenType.StartTable || reader.TokenType == TomlTokenType.StartArray))");
+        builder.Append(indent).AppendLine("{");
+        builder.Append(indent).AppendLine("    reader.Skip();");
+        builder.Append(indent).AppendLine("    continue;");
+        builder.Append(indent).AppendLine("}");
+    }
+
+    /// <summary>
+    /// Gets whether a value of the type can be a table or an array of tables: a primitive or an enum never is.
+    /// </summary>
+    private static bool CanEmitTableHeaderExtension(ITypeSymbol type)
+    {
+        if (type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullableType)
+        {
+            type = nullableType.TypeArguments[0];
+        }
+
+        return !type.IsValueType || (type.SpecialType == SpecialType.None && type.TypeKind != TypeKind.Enum);
+    }
 
     private static void EmitSingleOrArrayMemberRead(StringBuilder builder, PocoMember member, string indent, SourceGenOptions options)
     {
@@ -2530,7 +2628,11 @@ public sealed class TomlSerializerContextGenerator : IIncrementalGenerator
         builder.Append(indent).AppendLine("}");
     }
 
-    private static void EmitMemberDispatch(StringBuilder builder, PocoShape poco, bool ignoreCase, SourceGenOptions options)
+    /// <param name="continuesExistingInstance">
+    /// <c>true</c> when the code populates an existing instance, whose table a header may reopen: the local
+    /// <c>__isTableHeaderExtension</c> then tells whether it does.
+    /// </param>
+    private static void EmitMemberDispatch(StringBuilder builder, PocoShape poco, bool ignoreCase, SourceGenOptions options, bool continuesExistingInstance)
     {
         var useSeenMask = poco.Members.Length <= 64;
         var throwOnDuplicate = ShouldThrowOnDuplicate(options);
@@ -2555,66 +2657,15 @@ public sealed class TomlSerializerContextGenerator : IIncrementalGenerator
                     continue;
                 }
 
-                if (useSeenMask)
-                {
-                    if (throwOnDuplicate)
-                    {
-                        builder.Append("                        const ulong bit = 1UL << ").Append(i.ToString(CultureInfo.InvariantCulture)).AppendLine(";");
-                        builder.AppendLine("                        if ((seenMask & bit) != 0)");
-                        builder.AppendLine("                        {");
-                        if (member.CanSet)
-                        {
-                            if (CanEmitTableHeaderExtension(member.Type))
-                            {
-                                EmitRepeatedTableExtensionIntoTarget(builder, member.Type, "value." + member.MemberName, "value." + member.MemberName, "                            ");
-                            }
-                        }
-                        else
-                        {
-                            if (CanEmitTableHeaderExtension(member.Type))
-                            {
-                                EmitRepeatedTableExtensionIntoReadOnlyMember(builder, member, "                            ");
-                            }
-                        }
-                        builder.AppendLine("                            throw reader.CreateException($\"Duplicate key '{name}' was encountered.\");");
-                        builder.AppendLine("                        }");
-                        builder.AppendLine("                        seenMask |= bit;");
-                    }
-                    else if (member.IsRequired)
-                    {
-                        builder.Append("                        const ulong bit = 1UL << ").Append(i.ToString(CultureInfo.InvariantCulture)).AppendLine(";");
-                        builder.AppendLine("                        seenMask |= bit;");
-                    }
-                }
-                else
-                {
-                    if (throwOnDuplicate)
-                    {
-                        builder.Append("                        if (seen[").Append(i.ToString(CultureInfo.InvariantCulture)).AppendLine("])");
-                        builder.AppendLine("                        {");
-                        if (member.CanSet)
-                        {
-                            if (CanEmitTableHeaderExtension(member.Type))
-                            {
-                                EmitRepeatedTableExtensionIntoTarget(builder, member.Type, "value." + member.MemberName, "value." + member.MemberName, "                            ");
-                            }
-                        }
-                        else
-                        {
-                            if (CanEmitTableHeaderExtension(member.Type))
-                            {
-                                EmitRepeatedTableExtensionIntoReadOnlyMember(builder, member, "                            ");
-                            }
-                        }
-                        builder.AppendLine("                            throw reader.CreateException($\"Duplicate key '{name}' was encountered.\");");
-                        builder.AppendLine("                        }");
-                        builder.Append("                        seen[").Append(i.ToString(CultureInfo.InvariantCulture)).AppendLine("] = true;");
-                    }
-                    else if (member.IsRequired)
-                    {
-                        builder.Append("                        seen[").Append(i.ToString(CultureInfo.InvariantCulture)).AppendLine("] = true;");
-                    }
-                }
+                EmitRepeatedKeyCheck(
+                    builder,
+                    "                        ",
+                    GetMemberSeenExpression(i, useSeenMask),
+                    GetMemberMarkSeenStatement(i, useSeenMask),
+                    readerIsOnPropertyName: false,
+                    throwOnDuplicate,
+                    continuesExistingInstance,
+                    GetMemberContinuation(builder, member, options));
                 EmitRecoverableMemberRead(builder, member, i, "                        ", options);
                 if (!alwaysThrowsOnRead)
                 {
@@ -2682,81 +2733,15 @@ public sealed class TomlSerializerContextGenerator : IIncrementalGenerator
                     continue;
                 }
 
-                if (useSeenMask)
-                {
-                    if (throwOnDuplicate)
-                    {
-                        builder.Append("                                    const ulong bit = 1UL << ").Append(index.ToString(CultureInfo.InvariantCulture)).AppendLine(";");
-                        builder.AppendLine("                                    if ((seenMask & bit) != 0)");
-                        builder.AppendLine("                                    {");
-                        if (!member.IsRequired)
-                        {
-                            builder.AppendLine("                                        var __duplicateName = reader.PropertyName!;");
-                            builder.AppendLine("                                        reader.Read();");
-                        }
-                        if (member.CanSet)
-                        {
-                            if (CanEmitTableHeaderExtension(member.Type))
-                            {
-                                EmitRepeatedTableExtensionIntoTarget(builder, member.Type, "value." + member.MemberName, "value." + member.MemberName, "                                        ");
-                            }
-                        }
-                        else
-                        {
-                            if (CanEmitTableHeaderExtension(member.Type))
-                            {
-                                EmitRepeatedTableExtensionIntoReadOnlyMember(builder, member, "                                        ");
-                            }
-                        }
-                        if (member.IsRequired)
-                        {
-                            builder.AppendLine("                                        throw reader.CreateException($\"Duplicate key '{reader.PropertyName}' was encountered.\");");
-                        }
-                        else
-                        {
-                            builder.AppendLine("                                        throw reader.CreateException($\"Duplicate key '{__duplicateName}' was encountered.\");");
-                        }
-                        builder.AppendLine("                                    }");
-                        builder.AppendLine("                                    seenMask |= bit;");
-                    }
-                    else if (member.IsRequired)
-                    {
-                        builder.Append("                                    const ulong bit = 1UL << ").Append(index.ToString(CultureInfo.InvariantCulture)).AppendLine(";");
-                        builder.AppendLine("                                    seenMask |= bit;");
-                    }
-                }
-                else
-                {
-                    if (throwOnDuplicate)
-                    {
-                        builder.Append("                                    if (seen[").Append(index.ToString(CultureInfo.InvariantCulture)).AppendLine("])");
-                        builder.AppendLine("                                    {");
-                        builder.AppendLine("                                        var __duplicateName = reader.PropertyName!;");
-                        builder.AppendLine("                                        reader.Read();");
-                        if (member.CanSet)
-                        {
-                            if (CanEmitTableHeaderExtension(member.Type))
-                            {
-                                EmitRepeatedTableExtensionIntoTarget(builder, member.Type, "value." + member.MemberName, "value." + member.MemberName, "                                        ");
-                            }
-                        }
-                        else
-                        {
-                            if (CanEmitTableHeaderExtension(member.Type))
-                            {
-                                EmitRepeatedTableExtensionIntoReadOnlyMember(builder, member, "                                        ");
-                            }
-                        }
-                        builder.AppendLine("                                        throw reader.CreateException($\"Duplicate key '{__duplicateName}' was encountered.\");");
-                        builder.AppendLine("                                    }");
-                        builder.Append("                                    seen[").Append(index.ToString(CultureInfo.InvariantCulture)).AppendLine("] = true;");
-                    }
-                    else if (member.IsRequired)
-                    {
-                        builder.Append("                                    seen[").Append(index.ToString(CultureInfo.InvariantCulture)).AppendLine("] = true;");
-                    }
-                }
-                builder.AppendLine("                                    reader.Read();");
+                EmitRepeatedKeyCheck(
+                    builder,
+                    "                                    ",
+                    GetMemberSeenExpression(index, useSeenMask),
+                    GetMemberMarkSeenStatement(index, useSeenMask),
+                    readerIsOnPropertyName: true,
+                    throwOnDuplicate,
+                    continuesExistingInstance,
+                    GetMemberContinuation(builder, member, options));
                 EmitRecoverableMemberRead(builder, member, index, "                                    ", options);
                 if (!alwaysThrowsOnRead)
                 {

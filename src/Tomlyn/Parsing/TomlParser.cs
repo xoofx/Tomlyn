@@ -380,6 +380,10 @@ public sealed class TomlParser
         private int _currentTableId;
         // The tables opened by the dotted key of the last key/value entry, parallel to its implicit frames.
         private int[] _dottedKeyTableIds;
+        // The segments of the last header, then of the last dotted key, that no earlier header or dotted key defined:
+        // one bit per segment. A deeper segment is not tracked.
+        private ulong _headerFirstDefinitions;
+        private ulong _dottedKeyFirstDefinitions;
 
         private DocumentState _state;
 
@@ -847,9 +851,10 @@ public sealed class TomlParser
 
                     _pendingTableHeaderOpenIndex++;
 
+                    var definitionData = TomlParseEventData.PackTableDefinition(openFrame.IsFirstDefinition);
                     SetPendingEvent(openFrame.Kind == ExplicitFrameKind.Array
-                        ? new TomlParseEvent(TomlParseEventKind.StartArray, span: null, propertyName: null, stringValue: null, data: 0)
-                        : new TomlParseEvent(TomlParseEventKind.StartTable, span: null, propertyName: null, stringValue: null, data: 0),
+                        ? new TomlParseEvent(TomlParseEventKind.StartArray, span: null, propertyName: null, stringValue: null, data: definitionData)
+                        : new TomlParseEvent(TomlParseEventKind.StartTable, span: null, propertyName: null, stringValue: null, data: definitionData),
                         trailingTrivia: trailingTrivia);
                     _explicitFrames.Add(openFrame);
                     return true;
@@ -933,9 +938,10 @@ public sealed class TomlParser
                 }
 
                 _pendingKeyValueOpenEmitPropertyName = true;
+                var isFirstDefinition = (_dottedKeyFirstDefinitions & GetFirstDefinitionBit(_pendingKeyValueOpenIndex)) != 0;
                 _pendingKeyValueOpenIndex++;
                 _implicitFrames.Add(segment);
-                SetPendingEvent(new TomlParseEvent(TomlParseEventKind.StartTable, span: null, propertyName: null, stringValue: null, data: 0));
+                SetPendingEvent(new TomlParseEvent(TomlParseEventKind.StartTable, span: null, propertyName: null, stringValue: null, data: TomlParseEventData.PackTableDefinition(isFirstDefinition)));
                 return true;
             }
 
@@ -1229,13 +1235,14 @@ public sealed class TomlParser
                 throw CreateException(CurrentSpan(), $"Expected end-of-line after table header but was `{ToPrintable(_token)}`.");
             }
 
+            _headerFirstDefinitions = 0;
             if (_rejectTableRedefinitions)
             {
                 DefineTableFromHeader(isTableArray);
             }
 
             _targetExplicitFrames.Clear();
-            BuildExplicitTargetFrames(_pathSegments, isTableArray, _explicitFrames, _targetExplicitFrames);
+            BuildExplicitTargetFrames(_pathSegments, isTableArray, _explicitFrames, _targetExplicitFrames, _headerFirstDefinitions);
             var prefixLength = GetExplicitCommonPrefixLength(_targetExplicitFrames, isTableArray);
 
             _pendingTableHeaderExplicitPrefixLength = prefixLength;
@@ -1380,6 +1387,7 @@ public sealed class TomlParser
             }
 
             // The dotted keys of an inline table only define tables inside its own value, where readers see every key.
+            _dottedKeyFirstDefinitions = 0;
             if (_rejectTableRedefinitions && _containers.Count == 0)
             {
                 DefineTablesFromDottedKey(prefixLength, common);
@@ -1417,6 +1425,7 @@ public sealed class TomlParser
                 {
                     tableId = ++_lastTableId;
                     definitions.Add(parentKey, new TableDefinition(TableDefinitionKind.ImplicitByHeader, tableId));
+                    _headerFirstDefinitions |= GetFirstDefinitionBit(i);
                 }
             }
 
@@ -1425,6 +1434,7 @@ public sealed class TomlParser
             {
                 tableId = ++_lastTableId;
                 definitions.Add(key, new TableDefinition(isTableArray ? TableDefinitionKind.TableArray : TableDefinitionKind.Header, tableId));
+                _headerFirstDefinitions |= GetFirstDefinitionBit(last);
             }
             else if (isTableArray)
             {
@@ -1495,6 +1505,7 @@ public sealed class TomlParser
                 {
                     tableId = ++_lastTableId;
                     definitions.Add(key, new TableDefinition(TableDefinitionKind.DottedKey, tableId));
+                    _dottedKeyFirstDefinitions |= GetFirstDefinitionBit(i);
                 }
 
                 _dottedKeyTableIds[i] = tableId;
@@ -1537,7 +1548,12 @@ public sealed class TomlParser
             return builder.ToString();
         }
 
-        private static void BuildExplicitTargetFrames(List<KeySegment> path, bool isTableArray, List<ExplicitFrame> currentFrames, List<ExplicitFrame> frames)
+        /// <summary>
+        /// Gets the bit of a path segment in <see cref="_headerFirstDefinitions"/> and <see cref="_dottedKeyFirstDefinitions"/>.
+        /// </summary>
+        private static ulong GetFirstDefinitionBit(int segmentIndex) => segmentIndex < 64 ? 1UL << segmentIndex : 0;
+
+        private static void BuildExplicitTargetFrames(List<KeySegment> path, bool isTableArray, List<ExplicitFrame> currentFrames, List<ExplicitFrame> frames, ulong firstDefinitions)
         {
             var explicitIndex = 0;
             var reuse = true;
@@ -1551,18 +1567,19 @@ public sealed class TomlParser
                 }
 
                 reuse = false;
-                frames.Add(new ExplicitFrame(ExplicitFrameKind.Table, segment));
+                frames.Add(new ExplicitFrame(ExplicitFrameKind.Table, segment, (firstDefinitions & GetFirstDefinitionBit(i)) != 0));
             }
 
             var last = path[path.Count - 1];
+            var isLastFirstDefinition = (firstDefinitions & GetFirstDefinitionBit(path.Count - 1)) != 0;
             if (isTableArray)
             {
-                frames.Add(new ExplicitFrame(ExplicitFrameKind.Array, last));
-                frames.Add(new ExplicitFrame(ExplicitFrameKind.TableArrayElement, name: null));
+                frames.Add(new ExplicitFrame(ExplicitFrameKind.Array, last, isLastFirstDefinition));
+                frames.Add(new ExplicitFrame(ExplicitFrameKind.TableArrayElement, name: null, isFirstDefinition: false));
                 return;
             }
 
-            frames.Add(new ExplicitFrame(ExplicitFrameKind.Table, last));
+            frames.Add(new ExplicitFrame(ExplicitFrameKind.Table, last, isLastFirstDefinition));
         }
 
         private static bool TryConsumeCurrentFrame(List<ExplicitFrame> currentFrames, ref int explicitIndex, KeySegment segment, List<ExplicitFrame> targetFrames)
@@ -2072,15 +2089,21 @@ public sealed class TomlParser
 
         private readonly struct ExplicitFrame
         {
-            public ExplicitFrame(ExplicitFrameKind kind, KeySegment? name)
+            public ExplicitFrame(ExplicitFrameKind kind, KeySegment? name, bool isFirstDefinition)
             {
                 Kind = kind;
                 Name = name;
+                IsFirstDefinition = isFirstDefinition;
             }
 
             public ExplicitFrameKind Kind { get; }
 
             public KeySegment? Name { get; }
+
+            /// <summary>
+            /// Gets whether no earlier header or dotted key defined the table or the array of tables of this frame.
+            /// </summary>
+            public bool IsFirstDefinition { get; }
         }
 
         private const int RootTableId = 0;

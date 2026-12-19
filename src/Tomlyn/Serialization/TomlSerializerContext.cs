@@ -177,6 +177,31 @@ public abstract partial class TomlSerializerContext : ITomlTypeInfoResolver
     }
 
     /// <summary>
+    /// Reads a table or an array of tables that a table header or a dotted key reopens into the value already read
+    /// for the same key, for source-generated metadata.
+    /// </summary>
+    /// <param name="reader">The TOML reader, on the value of the repeated key.</param>
+    /// <param name="typeInfo">The metadata of the value.</param>
+    /// <param name="existingValue">The value already read for the key.</param>
+    /// <param name="value">The value to keep for the key: it differs from <paramref name="existingValue"/> for a type that cannot be changed in place.</param>
+    /// <returns><c>true</c> when the value was continued; <c>false</c> when nothing was read and the key is a duplicate.</returns>
+    protected static bool TryReadTableHeaderExtension(TomlReader reader, TomlTypeInfo typeInfo, object? existingValue, out object? value)
+        => TomlTableHeaderExtensionHelper.TryReadIntoExisting(reader, existingValue, typeInfo, out value);
+
+    /// <summary>
+    /// Determines whether source-generated metadata populates <paramref name="existingValue"/> because a table header
+    /// or a dotted key reopens its table, and not for the first time.
+    /// </summary>
+    /// <param name="reader">The TOML reader.</param>
+    /// <param name="existingValue">The value being populated.</param>
+    /// <returns><c>true</c> when an earlier definition of the table already read <paramref name="existingValue"/>.</returns>
+    protected static bool IsTableHeaderExtension(TomlReader reader, object? existingValue)
+    {
+        ArgumentGuard.ThrowIfNull(reader, nameof(reader));
+        return reader.OperationState.TakeHeaderExtension(existingValue);
+    }
+
+    /// <summary>
     /// Writes a TOML property name using an optional dotted-key handling override.
     /// </summary>
     /// <param name="writer">The TOML writer.</param>

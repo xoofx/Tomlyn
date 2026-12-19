@@ -20,4 +20,15 @@ internal static class TomlParseEventData
 
     public static ulong UnpackPropertyNameHash(ulong data)
         => data >> PropertyNameTokenKindBits;
+
+    /// <summary>
+    /// Packs the payload of a table or an array of tables that a header or a dotted key opens.
+    /// </summary>
+    /// <param name="isFirstDefinition">
+    /// <c>true</c> when the parser, which tracks them to reject a table defined more than once, saw no earlier header
+    /// or dotted key for it: a value already read for the same key then comes from a key/value entry.
+    /// </param>
+    public static ulong PackTableDefinition(bool isFirstDefinition) => isFirstDefinition ? 1UL : 0UL;
+
+    public static bool UnpackIsFirstTableDefinition(ulong data) => data != 0;
 }

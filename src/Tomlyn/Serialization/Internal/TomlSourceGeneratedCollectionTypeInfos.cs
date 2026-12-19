@@ -77,6 +77,12 @@ internal sealed class TomlSourceGeneratedArrayTypeInfo<TElement> : TomlTypeInfo<
         }
     }
 
+    internal override bool TryReadHeaderExtension(TomlReader reader, object existingValue, out object? value)
+    {
+        EnsureElementTypeInfo();
+        return TomlTableHeaderExtensionHelper.TryReadIntoArray<TElement>(reader, existingValue, _elementTypeInfo!, out value);
+    }
+
     private void EnsureElementTypeInfo()
     {
         if (_elementTypeInfo is not null)
@@ -219,6 +225,12 @@ internal sealed class TomlSourceGeneratedListTypeInfo<TElement> : TomlTypeInfo<L
 
         reader.Read();
         return list;
+    }
+
+    internal override bool TryReadHeaderExtension(TomlReader reader, object existingValue, out object? value)
+    {
+        EnsureElementTypeInfo();
+        return TomlTableHeaderExtensionHelper.TryReadIntoCollection<TElement>(reader, existingValue, _elementTypeInfo!, out value);
     }
 
     private void EnsureElementTypeInfo()
@@ -366,6 +378,12 @@ internal sealed class TomlSourceGeneratedListBackedEnumerableTypeInfo<TEnumerabl
 
         reader.Read();
         return existingValue;
+    }
+
+    internal override bool TryReadHeaderExtension(TomlReader reader, object existingValue, out object? value)
+    {
+        EnsureElementTypeInfo();
+        return TomlTableHeaderExtensionHelper.TryReadIntoCollection<TElement>(reader, existingValue, _elementTypeInfo!, out value);
     }
 
     private void EnsureElementTypeInfo()
@@ -528,6 +546,12 @@ internal sealed class TomlSourceGeneratedMutableCollectionTypeInfo<TCollection, 
 
         reader.Read();
         return existingValue;
+    }
+
+    internal override bool TryReadHeaderExtension(TomlReader reader, object existingValue, out object? value)
+    {
+        EnsureElementTypeInfo();
+        return TomlTableHeaderExtensionHelper.TryReadIntoCollection<TElement>(reader, existingValue, _elementTypeInfo!, out value);
     }
 
     private void EnsureElementTypeInfo()
@@ -895,6 +919,12 @@ internal sealed class TomlSourceGeneratedHashSetTypeInfo<TElement> : TomlTypeInf
         return set;
     }
 
+    internal override bool TryReadHeaderExtension(TomlReader reader, object existingValue, out object? value)
+    {
+        EnsureElementTypeInfo();
+        return TomlTableHeaderExtensionHelper.TryReadIntoCollection<TElement>(reader, existingValue, _elementTypeInfo!, out value);
+    }
+
     private void EnsureElementTypeInfo()
     {
         if (_elementTypeInfo is not null)
@@ -1042,6 +1072,12 @@ internal sealed class TomlSourceGeneratedHashSetBackedEnumerableTypeInfo<TEnumer
         return existingValue;
     }
 
+    internal override bool TryReadHeaderExtension(TomlReader reader, object existingValue, out object? value)
+    {
+        EnsureElementTypeInfo();
+        return TomlTableHeaderExtensionHelper.TryReadIntoCollection<TElement>(reader, existingValue, _elementTypeInfo!, out value);
+    }
+
     private void EnsureElementTypeInfo()
     {
         if (_elementTypeInfo is not null)
@@ -1184,6 +1220,12 @@ internal sealed class TomlSourceGeneratedImmutableArrayTypeInfo<TElement> : Toml
         return builder.ToImmutable();
     }
 
+    internal override bool TryReadHeaderExtension(TomlReader reader, object existingValue, out object? value)
+    {
+        EnsureElementTypeInfo();
+        return TomlTableHeaderExtensionHelper.TryReadIntoImmutableArray<TElement>(reader, existingValue, _elementTypeInfo!, out value);
+    }
+
     private void EnsureElementTypeInfo()
     {
         if (_elementTypeInfo is not null)
@@ -1305,6 +1347,12 @@ internal sealed class TomlSourceGeneratedImmutableListTypeInfo<TElement> : TomlT
         return builder.ToImmutable();
     }
 
+    internal override bool TryReadHeaderExtension(TomlReader reader, object existingValue, out object? value)
+    {
+        EnsureElementTypeInfo();
+        return TomlTableHeaderExtensionHelper.TryReadIntoImmutableList<TElement>(reader, existingValue, _elementTypeInfo!, out value);
+    }
+
     private void EnsureElementTypeInfo()
     {
         if (_elementTypeInfo is not null)
@@ -1424,6 +1472,12 @@ internal sealed class TomlSourceGeneratedImmutableHashSetTypeInfo<TElement> : To
 
         reader.Read();
         return builder.ToImmutable();
+    }
+
+    internal override bool TryReadHeaderExtension(TomlReader reader, object existingValue, out object? value)
+    {
+        EnsureElementTypeInfo();
+        return TomlTableHeaderExtensionHelper.TryReadIntoImmutableHashSet<TElement>(reader, existingValue, _elementTypeInfo!, out value);
     }
 
     private void EnsureElementTypeInfo()

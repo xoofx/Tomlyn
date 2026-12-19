@@ -14,6 +14,7 @@ namespace Tomlyn.Serialization.Internal;
 internal sealed class TomlSerializationOperationState
 {
     private readonly Dictionary<Type, TomlTypeInfo> _typeInfoCache = new();
+    private object? _headerExtensionTarget;
 
     public TomlSerializationOperationState(TomlSerializerOptions options)
     {
@@ -30,6 +31,31 @@ internal sealed class TomlSerializationOperationState
     public DiagnosticsBag? Diagnostics { get; private set; }
 
     public bool HasDiagnostics => Diagnostics is { Count: > 0 };
+
+    /// <summary>
+    /// Announces that the next <see cref="TomlTypeInfo.ReadInto"/> of <paramref name="value"/> continues a table that a
+    /// header or a dotted key reopens, and does not populate a value for the first time.
+    /// </summary>
+    public void BeginHeaderExtension(object value) => _headerExtensionTarget = value;
+
+    /// <summary>
+    /// Gets whether <see cref="BeginHeaderExtension"/> announced the read of <paramref name="value"/>, and ends the
+    /// announcement.
+    /// </summary>
+    /// <remarks>
+    /// While a table is continued, each of its members that a header reopens was read by the earlier definition, even
+    /// though this read sees its key for the first time.
+    /// </remarks>
+    public bool TakeHeaderExtension(object? value)
+    {
+        if (value is null || !ReferenceEquals(_headerExtensionTarget, value))
+        {
+            return false;
+        }
+
+        _headerExtensionTarget = null;
+        return true;
+    }
 
     public bool CanAddDiagnostics(TomlException exception)
     {
