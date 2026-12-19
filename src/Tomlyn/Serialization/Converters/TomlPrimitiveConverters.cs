@@ -1153,7 +1153,10 @@ internal sealed class TomlUntypedObjectConverter : TomlConverter
                 capturedAnyMetadata |= CaptureEntryMetadata(reader, table, propertiesMetadata, name, nameSpan, leadingTrivia);
             }
 
+            // Only a table header or a dotted key (no span) reopens a table: an inline table is a value, and assigning it
+            // to a key that is already set is a duplicate.
             if (reader.TokenType == TomlTokenType.StartTable &&
+                reader.CurrentSpan is null &&
                 table.TryGetValue(name, out var existingValue) &&
                 existingValue is TomlTable existingTable)
             {
@@ -1181,6 +1184,11 @@ internal sealed class TomlUntypedObjectConverter : TomlConverter
                     ReadTableInto(reader, existingTableArray[existingTableArray.Count - 1]);
                     continue;
                 }
+            }
+
+            if (reader.Options.DuplicateKeyHandling == TomlDuplicateKeyHandling.Error && table.ContainsKey(name))
+            {
+                throw reader.CreateException($"Duplicate key '{name}' was encountered.");
             }
 
             table[name] = ReadValue(reader);
