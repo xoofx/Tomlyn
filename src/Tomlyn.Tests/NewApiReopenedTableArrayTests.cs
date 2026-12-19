@@ -5,6 +5,7 @@ using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using NUnit.Framework;
+using Tomlyn.Model;
 using Tomlyn.Serialization;
 
 namespace Tomlyn.Tests;
@@ -100,6 +101,8 @@ public sealed class ReopenedTableArrayRoot
     public ReopenedTableArrayDefaults? Defaults { get; set; }
 
     public List<long>? Numbers { get; set; }
+
+    public TomlTableArray? Untyped { get; set; }
 
     public ReopenedTableArrayOther? Other { get; set; }
 }
@@ -430,6 +433,31 @@ public class NewApiReopenedTableArrayTests
         var exception = Assert.Throws<TomlException>(() => Deserialize<ReopenedTableArrayRoot>(mode, toml));
 
         Assert.That(exception!.Message, Does.Contain("last element"));
+    }
+
+    [Test]
+    public void TomlTableArrayMember_KeepsElementsOfArrayOfTablesReopenedAfterAnotherTable([Values] Mode mode)
+    {
+        const string toml = "[[untyped]]\nn = 1\n\n[other]\nn = 2\n\n[[untyped]]\nn = 3\n\n[single]\nn = 4\n\n[untyped.meta]\nm = 5\n";
+
+        var root = Deserialize<ReopenedTableArrayRoot>(mode, toml);
+
+        Assert.That(root.Untyped!.Select(static table => table["n"]), Is.EqualTo(new object[] { 1L, 3L }));
+        Assert.That(root.Untyped![0].ContainsKey("meta"), Is.False);
+        Assert.That(((TomlTable)root.Untyped[1]["meta"])["m"], Is.EqualTo(5));
+    }
+
+    [Test]
+    public void UntypedValueOfNestedDictionary_KeepsElementsOfArrayOfTablesReopenedAfterSiblingTable()
+    {
+        const string toml = "[[a.file]]\nn = 1\n\n[a.dir]\n\n[[a.file]]\nn = 3\n\n[a.file.meta]\nm = 7\n";
+
+        var root = TomlSerializer.Deserialize<Dictionary<string, Dictionary<string, object>>>(toml)!;
+
+        var file = (TomlTableArray)root["a"]["file"];
+        Assert.That(file.Select(static table => table["n"]), Is.EqualTo(new object[] { 1L, 3L }));
+        Assert.That(((TomlTable)file[1]["meta"])["m"], Is.EqualTo(7));
+        Assert.That(root["a"]["dir"], Is.InstanceOf<TomlTable>());
     }
 
     [TestCaseSource(nameof(ConstructorCases))]
