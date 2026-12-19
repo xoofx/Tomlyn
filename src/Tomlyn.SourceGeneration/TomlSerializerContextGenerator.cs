@@ -2242,9 +2242,11 @@ public sealed class TomlSerializerContextGenerator : IIncrementalGenerator
     private static void EmitRepeatedTableExtensionIntoTarget(StringBuilder builder, ITypeSymbol type, string existingExpression, string targetExpression, string indent)
     {
         var typeName = type.ToDisplayString(FullyQualifiedNullableFormat);
-        builder.Append(indent).Append("if (reader.TokenType == TomlTokenType.StartTable && reader.CurrentSpan is null && ").Append(existingExpression).AppendLine(" is not null)");
+        builder.Append(indent).Append("if (").Append(TableHeaderExtensionCondition).Append(" && ").Append(existingExpression).AppendLine(" is not null)");
         builder.Append(indent).AppendLine("{");
+        builder.Append(indent).AppendLine("    var __isTableArrayExtension = reader.TokenType == TomlTokenType.StartArray;");
         builder.Append(indent).Append("    var __tableExtension = ").Append(GetTypeInfoAccess(type)).Append(".ReadInto(reader, ").Append(existingExpression).AppendLine(");");
+        EmitThrowIfTableArrayNotAppended(builder, existingExpression, indent + "    ");
         builder.Append(indent).Append("    ").Append(targetExpression).Append(" = (").Append(typeName).AppendLine(")__tableExtension!;");
         builder.Append(indent).AppendLine("    continue;");
         builder.Append(indent).AppendLine("}");
@@ -2254,7 +2256,7 @@ public sealed class TomlSerializerContextGenerator : IIncrementalGenerator
     {
         var memberAccess = "value." + member.MemberName;
         var memberTypeName = member.Type.ToDisplayString(FullyQualifiedNullableFormat);
-        builder.Append(indent).Append("if (reader.TokenType == TomlTokenType.StartTable && reader.CurrentSpan is null && ").Append(memberAccess).AppendLine(" is not null)");
+        builder.Append(indent).Append("if (").Append(TableHeaderExtensionCondition).Append(" && ").Append(memberAccess).AppendLine(" is not null)");
         builder.Append(indent).AppendLine("{");
         builder.Append(indent).Append("    var __tableExtension = ").Append(GetTypeInfoAccess(member.Type)).Append(".ReadInto(reader, ").Append(memberAccess).AppendLine(");");
         builder.Append(indent).Append("    if (!object.ReferenceEquals(").Append(memberAccess).Append(", __tableExtension))").AppendLine();
@@ -2269,6 +2271,21 @@ public sealed class TomlSerializerContextGenerator : IIncrementalGenerator
     }
 
     private static bool CanEmitTableHeaderExtension(ITypeSymbol type) => !type.IsValueType;
+
+    // Only a header produces a container without a span: `[name]` a table, and `[[name]]` the array of an array of tables
+    // that a later header reopens. Inline tables and arrays are values and always have one.
+    private const string TableHeaderExtensionCondition =
+        "(reader.TokenType == TomlTokenType.StartTable || reader.TokenType == TomlTokenType.StartArray) && reader.CurrentSpan is null";
+
+    private static void EmitThrowIfTableArrayNotAppended(StringBuilder builder, string existingExpression, string indent)
+    {
+        // A reopened array of tables must append to the elements read before: replacing the collection would drop them.
+        builder.Append(indent).Append("if (__isTableArrayExtension && !object.ReferenceEquals(").Append(existingExpression).AppendLine(", __tableExtension))");
+        builder.Append(indent).AppendLine("{");
+        builder.Append(indent).Append("    throw reader.CreateException($\"An array of tables reopened by a later header cannot be appended to '{")
+            .Append(existingExpression).AppendLine("!.GetType().FullName}' because it does not support in-place population.\");");
+        builder.Append(indent).AppendLine("}");
+    }
 
     private static void EmitSingleOrArrayMemberRead(StringBuilder builder, PocoMember member, string indent, SourceGenOptions options)
     {

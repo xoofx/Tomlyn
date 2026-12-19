@@ -56,11 +56,48 @@ public sealed class NestedTableArrayArgs
     public string? Surface { get; set; }
 }
 
+public sealed class ReopenedTableArrayRoot
+{
+    public List<ReopenedTableArrayEntry>? File { get; set; }
+
+    public List<ReopenedTableArrayEntry>? Dir { get; set; }
+}
+
+public sealed class ReopenedTableArrayEntry
+{
+    public long N { get; set; }
+
+    public ReopenedTableArrayMeta? Meta { get; set; }
+}
+
+public sealed class ReopenedTableArrayMeta
+{
+    public long M { get; set; }
+}
+
+public sealed record ReopenedTableArrayRecord(List<ReopenedTableArrayEntry> File, List<ReopenedTableArrayEntry> Dir);
+
+public sealed class ReopenedTableArrayFixedRoot
+{
+    public ReopenedTableArrayEntry[]? File { get; set; }
+
+    public ReopenedTableArrayEntry[]? Dir { get; set; }
+}
+
+public sealed class ReopenedTomlTableArrayRoot
+{
+    public TomlTableArray? File { get; set; }
+
+    public TomlTableArray? Dir { get; set; }
+}
+
 [TomlSourceGenerationOptions(
     PropertyNamingPolicy = JsonKnownNamingPolicy.SnakeCaseLower,
     PreferredObjectCreationHandling = JsonObjectCreationHandling.Populate)]
 [TomlSerializable(typeof(OutOfOrderSubtableRoot))]
 [TomlSerializable(typeof(NestedTableArrayRoot))]
+[TomlSerializable(typeof(ReopenedTableArrayRoot))]
+[TomlSerializable(typeof(ReopenedTableArrayFixedRoot))]
 internal partial class TestOutOfOrderSubtableContext : TomlSerializerContext
 {
 }
@@ -237,6 +274,122 @@ public class NewApiOutOfOrderSubtableTests
         var x = (TomlTableArray)table["x"];
         Assert.That(x, Has.Count.EqualTo(1));
         Assert.That(GetN((TomlTableArray)x[0]["c"]), Is.EqualTo(new long[] { 1, 3 }));
+    }
+
+    [Test]
+    public void Reflection_KeepsTableArrayElementsReopenedAfterAnotherTable()
+    {
+        var result = TomlSerializer.Deserialize<ReopenedTableArrayRoot>(ReopenedTableArrayToml, SnakeCaseOptions)!;
+
+        Assert.That(GetN(result.File), Is.EqualTo(new long[] { 1, 3 }));
+        Assert.That(GetN(result.Dir), Is.EqualTo(new long[] { 2 }));
+    }
+
+    [Test]
+    public void SourceGenerated_KeepsTableArrayElementsReopenedAfterAnotherTable()
+    {
+        var result = TomlSerializer.Deserialize(ReopenedTableArrayToml, TestOutOfOrderSubtableContext.Default.ReopenedTableArrayRoot)!;
+
+        Assert.That(GetN(result.File), Is.EqualTo(new long[] { 1, 3 }));
+        Assert.That(GetN(result.Dir), Is.EqualTo(new long[] { 2 }));
+    }
+
+    [Test]
+    public void Reflection_KeepsTableArrayElementsReopenedAfterAnotherTableInConstructor()
+    {
+        var result = TomlSerializer.Deserialize<ReopenedTableArrayRecord>(ReopenedTableArrayToml, SnakeCaseOptions)!;
+
+        Assert.That(GetN(result.File), Is.EqualTo(new long[] { 1, 3 }));
+        Assert.That(GetN(result.Dir), Is.EqualTo(new long[] { 2 }));
+    }
+
+    [Test]
+    public void TypedDictionary_KeepsTableArrayElementsReopenedAfterAnotherTable()
+    {
+        var result = TomlSerializer.Deserialize<Dictionary<string, List<ReopenedTableArrayEntry>>>(ReopenedTableArrayToml, SnakeCaseOptions)!;
+
+        Assert.That(GetN(result["file"]), Is.EqualTo(new long[] { 1, 3 }));
+        Assert.That(GetN(result["dir"]), Is.EqualTo(new long[] { 2 }));
+    }
+
+    [Test]
+    public void Reflection_KeepsTomlTableArrayElementsReopenedAfterAnotherTable()
+    {
+        var result = TomlSerializer.Deserialize<ReopenedTomlTableArrayRoot>(ReopenedTableArrayToml, SnakeCaseOptions)!;
+
+        Assert.That(GetN(result.File!), Is.EqualTo(new long[] { 1, 3 }));
+        Assert.That(GetN(result.Dir!), Is.EqualTo(new long[] { 2 }));
+    }
+
+    [Test]
+    public void TypedDictionary_KeepsDottedTableArrayElementsReopenedAfterSiblingTable()
+    {
+        const string toml =
+            """
+            [[a.file]]
+            n = 1
+
+            [a.dir]
+
+            [[a.file]]
+            n = 3
+
+            [a.file.meta]
+            m = 7
+            """;
+
+        var result = TomlSerializer.Deserialize<Dictionary<string, Dictionary<string, object>>>(toml, SnakeCaseOptions)!;
+        var file = (TomlTableArray)result["a"]["file"];
+
+        Assert.That(GetN(file), Is.EqualTo(new long[] { 1, 3 }));
+        Assert.That(((TomlTable)file[1]["meta"])["m"], Is.EqualTo(7L));
+    }
+
+    [Test]
+    public void Reflection_AddsSubtableToElementOfReopenedTableArray()
+    {
+        const string toml =
+            """
+            [[file]]
+            n = 1
+
+            [[dir]]
+            n = 2
+
+            [[file]]
+            n = 3
+
+            [file.meta]
+            m = 7
+            """;
+
+        var result = TomlSerializer.Deserialize<ReopenedTableArrayRoot>(toml, SnakeCaseOptions)!;
+
+        Assert.That(GetN(result.File), Is.EqualTo(new long[] { 1, 3 }));
+        Assert.That(result.File![0].Meta, Is.Null);
+        Assert.That(result.File[1].Meta!.M, Is.EqualTo(7L));
+    }
+
+    [Test]
+    public void Reflection_ReopenedTableArrayThrowsWhenCollectionCannotBeAppended()
+    {
+        var ex = Assert.Throws<TomlException>(() => TomlSerializer.Deserialize<ReopenedTableArrayFixedRoot>(ReopenedTableArrayToml, SnakeCaseOptions));
+
+        Assert.That(ex!.Message, Does.Contain("cannot be appended"));
+    }
+
+    [Test]
+    public void SourceGenerated_ReopenedTableArrayThrowsWhenCollectionCannotBeAppended()
+    {
+        var ex = Assert.Throws<TomlException>(() => TomlSerializer.Deserialize(ReopenedTableArrayToml, TestOutOfOrderSubtableContext.Default.ReopenedTableArrayFixedRoot));
+
+        Assert.That(ex!.Message, Does.Contain("cannot be appended"));
+    }
+
+    [Test]
+    public void Reflection_InlineArrayAssignedTwiceIsStillADuplicate()
+    {
+        Assert.Throws<TomlException>(() => TomlSerializer.Deserialize<ReopenedTableArrayRoot>("file = [{ n = 1 }]\nfile = [{ n = 2 }]\n", SnakeCaseOptions));
     }
 
     [Test]
@@ -506,6 +659,22 @@ public class NewApiOutOfOrderSubtableTests
         var table = TomlSerializer.Deserialize<TomlTable>("[package]\nname = 'first'\nname = 'second'\n", options)!;
 
         Assert.That(((TomlTable)table["package"])["name"], Is.EqualTo("second"));
+    }
+
+    private static readonly TomlSerializerOptions SnakeCaseOptions = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
+    };
+
+    private static List<long> GetN(IEnumerable<ReopenedTableArrayEntry>? entries)
+    {
+        var values = new List<long>();
+        foreach (var entry in entries!)
+        {
+            values.Add(entry.N);
+        }
+
+        return values;
     }
 
     private static List<long> GetN(TomlTableArray tableArray)

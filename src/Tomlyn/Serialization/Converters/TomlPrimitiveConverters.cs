@@ -1353,7 +1353,7 @@ internal sealed class TomlUntypedObjectConverter : TomlConverter
         return array;
     }
 
-    private static void ReadTableArrayInto(TomlReader reader, TomlTableArray tableArray)
+    internal static void ReadTableArrayInto(TomlReader reader, TomlTableArray tableArray)
     {
         if (reader.TokenType != TomlTokenType.StartArray)
         {

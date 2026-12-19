@@ -235,6 +235,8 @@ Name = "tools"
 
 Empty object collections still write as ordinary empty arrays (`Package = []`), because TOML has no header syntax for an empty array of tables. Primitive collections continue to write as ordinary arrays.
 
+When reading, every `[[Package]]` header appends an element in the order encountered, even when other table headers appear between them. Appending to the elements read before needs a collection that can be populated in place, such as `List<T>`: an array or an immutable collection reports an error when its array of tables is reopened after another header.
+
 [`TableArrayStyle`](xref:Tomlyn.TomlSerializerOptions.TableArrayStyle) controls how arrays of tables are formatted:
 
 | Value | Behavior |
