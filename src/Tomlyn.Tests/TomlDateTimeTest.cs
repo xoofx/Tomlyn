@@ -63,6 +63,38 @@ public class TomlDateTimeTest
     }
 
     [Test]
+    [TestCase("24:00:00")]
+    [TestCase("24:00")]
+    [TestCase("24:00:00.000")]
+    [TestCase("25:00:00")]
+    [TestCase("1979-05-27T24:00:00")]
+    [TestCase("1979-05-27 24:00:00")]
+    [TestCase("1979-05-27T24:00:00Z")]
+    [TestCase("1979-05-27T24:00:00-00:00")]
+    [TestCase("1979-05-27T24:00:00.5+01:00")]
+    public void HourOver23_IsRejected(string literal)
+    {
+        // `24:00:00` matters most: DateTime parsing accepts it as the end of the day since .NET 11.
+        var toml = $"value = {literal}\n";
+
+        Assert.That(SyntaxParser.Parse(toml).HasErrors, Is.True);
+        Assert.Throws<TomlException>(() => TomlSerializer.Deserialize<TomlTable>(toml));
+    }
+
+    [Test]
+    [TestCase("23:59:59", 23)]
+    [TestCase("20:00", 20)]
+    [TestCase("1979-05-27T23:59:59", 23)]
+    [TestCase("1979-05-27T23:59:59Z", 23)]
+    [TestCase("1979-05-27 19:00:00+09:00", 19)]
+    public void HourUpTo23_IsAccepted(string literal, int expectedHour)
+    {
+        var model = TomlSerializer.Deserialize<TomlTable>($"value = {literal}\n")!;
+
+        Assert.That(((TomlDateTime)model["value"]).DateTime.Hour, Is.EqualTo(expectedHour));
+    }
+
+    [Test]
     public void SyntaxParser_KeepsFractionalSecondsBeyondTicksInSourceText()
     {
         const string toml = "a = 1979-05-27T00:32:00.123456789Z\nb = 1979-05-27 00:32:00.123456789\nc = 00:32:00.123456789\n";

@@ -140,6 +140,21 @@ namespace Tomlyn.Helpers
             return end > keep ? str.Substring(0, keep) + str.Substring(end) : str;
         }
 
+        // RFC 3339 limits the hour to 23. DateTime parsing cannot be relied on for it: since .NET 11 it reads
+        // `24:00:00` as the midnight that ends the day.
+        private static bool HasHourOver23(string str)
+        {
+            // The first colon follows the hour: the one of an offset comes after the time.
+            var colonIndex = str.IndexOf(':');
+            if (colonIndex < 2)
+            {
+                return false;
+            }
+
+            var tens = str[colonIndex - 2];
+            return tens > '2' || (tens == '2' && str[colonIndex - 1] > '3');
+        }
+
         public static bool TryParseOffsetDateTime(string str, out TomlDateTime time)
         {
             var upper = TruncateFractionalSeconds(str.ToUpperInvariant());
@@ -227,6 +242,11 @@ namespace Tomlyn.Helpers
         private static bool TryParseExactWithPrecision(string str, string[] formats, ParseDelegate parser, DateTimeStyles style, TomlDateTimeKind kind, out TomlDateTime time)
         {
             time = default;
+            if (HasHourOver23(str))
+            {
+                return false;
+            }
+
             for (int i = 0; i < formats.Length; i++)
             {
                 var format = formats[i];
