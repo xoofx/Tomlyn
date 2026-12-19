@@ -623,6 +623,40 @@ internal static class TomlReflectionTypeInfoResolver
         };
     }
 
+    /// <summary>
+    /// Gives access to the extension data of an object through <see cref="IDictionary{TKey,TValue}"/>, the only
+    /// interface that its member has to implement: <see cref="TomlTable"/>, for one, is not an <see cref="IDictionary"/>.
+    /// </summary>
+    private abstract class ExtensionDataAccessor
+    {
+        public abstract object CreateDictionary();
+
+        public abstract object? GetValueOrDefault(object dictionary, string key);
+
+        public abstract void SetValue(object dictionary, string key, object? value);
+
+        public abstract IEnumerable<KeyValuePair<string, object?>> GetEntries(object dictionary);
+    }
+
+    private sealed class ExtensionDataAccessor<TValue> : ExtensionDataAccessor
+    {
+        public override object CreateDictionary() => new Dictionary<string, TValue>(StringComparer.Ordinal);
+
+        public override object? GetValueOrDefault(object dictionary, string key)
+            => ((IDictionary<string, TValue>)dictionary).TryGetValue(key, out var value) ? value : null;
+
+        public override void SetValue(object dictionary, string key, object? value)
+            => ((IDictionary<string, TValue>)dictionary)[key] = (TValue)value!;
+
+        public override IEnumerable<KeyValuePair<string, object?>> GetEntries(object dictionary)
+        {
+            foreach (var pair in (IDictionary<string, TValue>)dictionary)
+            {
+                yield return new KeyValuePair<string, object?>(pair.Key, pair.Value);
+            }
+        }
+    }
+
     [RequiresUnreferencedCode("Reflection-based TOML serialization is not compatible with trimming/NativeAOT. Use a source-generated TomlSerializerContext or pass a TomlTypeInfo instance.")]
     [RequiresDynamicCode("Reflection-based TOML serialization is not compatible with trimming/NativeAOT. Use a source-generated TomlSerializerContext or pass a TomlTypeInfo instance.")]
     private sealed class ReflectionObjectTomlTypeInfo : TomlTypeInfo
@@ -635,6 +669,7 @@ internal static class TomlReflectionTypeInfoResolver
         private readonly bool _hasRequiredMembers;
         private readonly int _extensionDataIndex;
         private readonly Type? _extensionDataValueType;
+        private readonly ExtensionDataAccessor? _extensionDataAccessor;
         private readonly StringComparer _nameComparer;
         private readonly bool _invokeOnSerializing;
         private readonly bool _invokeOnSerialized;
@@ -678,6 +713,7 @@ internal static class TomlReflectionTypeInfoResolver
 
                 _extensionDataIndex = i;
                 _extensionDataValueType = valueType;
+                _extensionDataAccessor = (ExtensionDataAccessor)Activator.CreateInstance(typeof(ExtensionDataAccessor<>).MakeGenericType(valueType))!;
             }
 
             for (var i = 0; i < _members.Count; i++)
@@ -812,16 +848,12 @@ internal static class TomlReflectionTypeInfoResolver
             if (_extensionDataIndex != -1)
             {
                 var extensionMember = _members[_extensionDataIndex];
-                var extensionDictionary = extensionMember.Getter(value) as IDictionary;
+                var extensionDictionary = extensionMember.Getter(value);
                 if (extensionDictionary is not null)
                 {
-                    foreach (DictionaryEntry entry in extensionDictionary)
+                    foreach (var entry in _extensionDataAccessor!.GetEntries(extensionDictionary))
                     {
-                        if (entry.Key is not string key)
-                        {
-                            throw new TomlException($"Extension data keys must be strings but encountered '{entry.Key?.GetType().FullName}'.");
-                        }
-
+                        var key = entry.Key;
                         if (Options.DictionaryKeyPolicy is { } keyPolicy)
                         {
                             key = keyPolicy.ConvertName(key);
@@ -1184,7 +1216,7 @@ internal static class TomlReflectionTypeInfoResolver
             }
         }
 
-        private IDictionary EnsureExtensionDataDictionary(object instance)
+        private object EnsureExtensionDataDictionary(object instance)
         {
             if (_extensionDataIndex == -1)
             {
@@ -1193,53 +1225,43 @@ internal static class TomlReflectionTypeInfoResolver
 
             var extensionMember = _members[_extensionDataIndex];
             var existing = extensionMember.Getter(instance);
-            if (existing is IDictionary dictionary)
+            if (existing is not null)
             {
-                return dictionary;
+                return existing;
             }
 
-            if (existing is null)
+            if (extensionMember.Setter is null)
             {
-                if (extensionMember.Setter is null)
-                {
-                    throw new TomlException($"Extension data member '{extensionMember.Member.Name}' is null and cannot be initialized.");
-                }
-
-                var created = CreateExtensionDataDictionary(extensionMember.MemberType);
-                extensionMember.Setter(instance, created);
-                return created;
+                throw new TomlException($"Extension data member '{extensionMember.Member.Name}' is null and cannot be initialized.");
             }
 
-            throw new TomlException($"Extension data member '{extensionMember.Member.Name}' must be a dictionary-like type.");
+            var created = CreateExtensionDataDictionary(extensionMember.MemberType);
+            extensionMember.Setter(instance, created);
+            return created;
         }
 
-        private IDictionary CreateExtensionDataDictionary(Type memberType)
+        private object CreateExtensionDataDictionary(Type memberType)
         {
             if (!memberType.IsInterface && !memberType.IsAbstract)
             {
                 try
                 {
-                    var created = Activator.CreateInstance(memberType);
-                    if (created is IDictionary dictionary)
-                    {
-                        return dictionary;
-                    }
+                    return Activator.CreateInstance(memberType)!;
                 }
                 catch
                 {
                 }
             }
 
-            var valueType = _extensionDataValueType ?? typeof(object);
-            var fallbackType = typeof(Dictionary<,>).MakeGenericType(typeof(string), valueType);
-            return (IDictionary)Activator.CreateInstance(fallbackType)!;
+            return _extensionDataAccessor!.CreateDictionary();
         }
 
-        private void ReadExtensionValue(TomlReader reader, IDictionary extensionData, string name, ref HashSet<string>? readKeys)
+        private void ReadExtensionValue(TomlReader reader, object extensionData, string name, ref HashSet<string>? readKeys)
         {
             var typeInfo = reader.ResolveTypeInfo(_extensionDataValueType!);
-            var existingValue = extensionData.Contains(name) ? extensionData[name] : null;
-            extensionData[name] = TomlTableHeaderExtensionHelper.ReadExtensionDataValue(reader, name, existingValue, typeInfo, ref readKeys);
+            var accessor = _extensionDataAccessor!;
+            var existingValue = accessor.GetValueOrDefault(extensionData, name);
+            accessor.SetValue(extensionData, name, TomlTableHeaderExtensionHelper.ReadExtensionDataValue(reader, name, existingValue, typeInfo, ref readKeys));
         }
 
         private object ReadWithConstructor(TomlReader reader, TomlSourceSpan? tableStartSpan)
@@ -1254,7 +1276,7 @@ internal static class TomlReflectionTypeInfoResolver
             var ctorSeen = new bool[_parameters.Length];
             var memberValues = new object?[_members.Count];
             var memberSeen = new bool[_members.Count];
-            Dictionary<string, object?>? extensionData = null;
+            object? extensionData = null;
             HashSet<string>? extensionKeys = null;
 
             reader.Read(); // first property or end
@@ -1398,7 +1420,7 @@ internal static class TomlReflectionTypeInfoResolver
                 if (_extensionDataIndex != -1)
                 {
                     // The instance does not exist yet: its extension data is filled once it is created.
-                    extensionData ??= new Dictionary<string, object?>(StringComparer.Ordinal);
+                    extensionData ??= _extensionDataAccessor!.CreateDictionary();
                     ReadExtensionValue(reader, extensionData, name, ref extensionKeys);
                     continue;
                 }
@@ -1490,12 +1512,12 @@ internal static class TomlReflectionTypeInfoResolver
                 member.Setter(instance, memberValues[i]);
             }
 
-            if (extensionData is not null && extensionData.Count > 0)
+            if (extensionData is not null)
             {
                 var dictionary = EnsureExtensionDataDictionary(instance);
-                foreach (var pair in extensionData)
+                foreach (var pair in _extensionDataAccessor!.GetEntries(extensionData))
                 {
-                    dictionary[pair.Key] = pair.Value;
+                    _extensionDataAccessor.SetValue(dictionary, pair.Key, pair.Value);
                 }
             }
 

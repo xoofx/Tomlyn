@@ -40,6 +40,14 @@ public sealed class ReopenedExtensionDataConstructorRoot
     public Dictionary<string, object>? Extra { get; set; }
 }
 
+public sealed class ReopenedExtensionDataTomlTableRoot
+{
+    public long Known { get; set; }
+
+    [TomlExtensionData]
+    public TomlTable? Extra { get; set; }
+}
+
 public sealed class ReopenedExtensionDataDefaultsRoot
 {
     [TomlExtensionData]
@@ -50,6 +58,7 @@ public sealed class ReopenedExtensionDataDefaultsRoot
 [TomlSerializable(typeof(ReopenedExtensionDataRoot))]
 [TomlSerializable(typeof(ReopenedExtensionDataTypedRoot))]
 [TomlSerializable(typeof(ReopenedExtensionDataConstructorRoot))]
+[TomlSerializable(typeof(ReopenedExtensionDataTomlTableRoot))]
 [TomlSerializable(typeof(ReopenedExtensionDataDefaultsRoot))]
 internal partial class TestReopenedExtensionDataContext : TomlSerializerContext
 {
@@ -59,6 +68,7 @@ internal partial class TestReopenedExtensionDataContext : TomlSerializerContext
 [TomlSerializable(typeof(ReopenedExtensionDataRoot))]
 [TomlSerializable(typeof(ReopenedExtensionDataTypedRoot))]
 [TomlSerializable(typeof(ReopenedExtensionDataConstructorRoot))]
+[TomlSerializable(typeof(ReopenedExtensionDataTomlTableRoot))]
 [TomlSerializable(typeof(ReopenedExtensionDataDefaultsRoot))]
 internal partial class TestReopenedExtensionDataIgnoreCaseContext : TomlSerializerContext
 {
@@ -70,6 +80,7 @@ internal partial class TestReopenedExtensionDataIgnoreCaseContext : TomlSerializ
 [TomlSerializable(typeof(ReopenedExtensionDataRoot))]
 [TomlSerializable(typeof(ReopenedExtensionDataTypedRoot))]
 [TomlSerializable(typeof(ReopenedExtensionDataConstructorRoot))]
+[TomlSerializable(typeof(ReopenedExtensionDataTomlTableRoot))]
 [TomlSerializable(typeof(ReopenedExtensionDataDefaultsRoot))]
 internal partial class TestReopenedExtensionDataLastWinsContext : TomlSerializerContext
 {
@@ -156,6 +167,17 @@ public class NewApiReopenedExtensionDataTests
         Assert.That(root.Extra["file"][0].Meta, Is.Null);
         Assert.That(root.Extra["file"][1].Meta!.M, Is.EqualTo(7));
         Assert.That(root.Extra["dir"].Select(static item => item.N), Is.EqualTo(new long[] { 2 }));
+    }
+
+    [Test]
+    public void TomlTableExtensionData_KeepsReopenedTablesAndArraysOfTables([Values] Mode mode)
+    {
+        var arrays = Deserialize<ReopenedExtensionDataTomlTableRoot>(mode, ReopenedArrayOfTables);
+        var tables = Deserialize<ReopenedExtensionDataTomlTableRoot>(mode, ReopenedTable);
+
+        Assert.That(arrays.Known, Is.EqualTo(1));
+        Assert.That(GetN((TomlTableArray)arrays.Extra!["file"]), Is.EqualTo(new long[] { 1, 3 }));
+        Assert.That(((TomlTable)tables.Extra!["unknown"]).Keys, Is.EquivalentTo(new[] { "a", "b" }));
     }
 
     [Test]
