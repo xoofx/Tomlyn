@@ -470,11 +470,32 @@ public class NewApiOutOfOrderSubtableTests
     [TestCase("[package]\nname = 'first'\nname = 'second'\n")]
     [TestCase("name = 'first'\nname = 'second'\n")]
     [TestCase("a = 1\n[a]\nb = 2\n")]
+    [TestCase("a = 1\na.b = 2\n")]
+    [TestCase("a.b = 1\na.b = 2\n")]
+    [TestCase("a = { b = 1, b = 2 }\n")]
+    [TestCase("a.b = 0\na = {}\n")]
+    [TestCase("a = {}\na = {}\n")]
+    [TestCase("[product]\ntype.name = 'Nail'\ntype = { edible = false }\n")]
+    [TestCase("a = [1]\n[[a]]\n")]
     public void TomlTable_DuplicateKeyThrowsWithErrorHandling(string toml)
     {
         var options = new TomlSerializerOptions { DuplicateKeyHandling = TomlDuplicateKeyHandling.Error };
 
-        Assert.Throws<TomlException>(() => TomlSerializer.Deserialize<TomlTable>(toml, options));
+        var exception = Assert.Throws<TomlException>(() => TomlSerializer.Deserialize<TomlTable>(toml, options));
+
+        Assert.That(exception!.Message, Does.Contain("Duplicate key"));
+    }
+
+    [Test]
+    public void TomlTable_InlineTableReplacesTableWithLastWins()
+    {
+        var options = new TomlSerializerOptions { DuplicateKeyHandling = TomlDuplicateKeyHandling.LastWins };
+
+        var table = TomlSerializer.Deserialize<TomlTable>("a.b = 0\na = { c = 1 }\n", options)!;
+
+        var a = (TomlTable)table["a"];
+        Assert.That(a.ContainsKey("b"), Is.False);
+        Assert.That(a["c"], Is.EqualTo(1L));
     }
 
     [Test]
