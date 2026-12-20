@@ -894,7 +894,10 @@ namespace Tomlyn.Parsing
                     // Try to recover the date using the standard C# (not necessarily RFC3339)
                     if (DateTime.TryParse(dateTimeAsString, CultureInfo.InvariantCulture, DateTimeStyles.AllowInnerWhite, out var rawTime))
                     {
-                        datetime = new TomlDateTime(rawTime, 0, TomlDateTimeKind.LocalDateTime);
+                        // With an offset in the text, TryParse returns a machine-local DateTime. Converting it
+                        // to a DateTimeOffset with the local offset throws when the instant falls outside
+                        // year 1..9999 (e.g. `0001-01-01T00:00:00+0100` east of UTC), so keep the clock as is.
+                        datetime = new TomlDateTime(rawTime);
                         _token = new SyntaxTokenValue(TokenKind.LocalDateTime, start, end, stringValue: dateTimeAsString);
 
                         // But we produce an error anyway
