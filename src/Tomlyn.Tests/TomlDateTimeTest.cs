@@ -95,6 +95,35 @@ public class TomlDateTimeTest
     }
 
     [Test]
+    [TestCase("0001-01-01T00:00:00+0100")]
+    [TestCase("0001-01-01T00:00:00 +01:00")]
+    [TestCase("9999-12-31T23:00:00-0200")]
+    [TestCase("9999-12-31T23:00:00 -02:00")]
+    public void NonRfc3339DateTimeOutsideRange_ReportsTomlError(string literal)
+    {
+        // These reach the DateTime.TryParse recovery path. The 0001 cases threw ArgumentOutOfRangeException
+        // east of UTC; the 9999 cases are the same instant overflow for time zones west of UTC.
+        var toml = $"value = {literal}\n";
+
+        Assert.That(SyntaxParser.Parse(toml).HasErrors, Is.True);
+        Assert.Throws<TomlException>(() => TomlSerializer.Deserialize<TomlTable>(toml));
+        Assert.That(TomlSerializer.TryDeserialize<TomlTable>(toml, out _), Is.False);
+    }
+
+    [Test]
+    public void ImplicitConversionFromDateTime_MatchesConstructor()
+    {
+        foreach (var dateTime in new[] { DateTime.MinValue, DateTime.MaxValue, new DateTime(2020, 1, 2, 3, 4, 5, DateTimeKind.Local) })
+        {
+            TomlDateTime converted = dateTime;
+
+            Assert.That(converted, Is.EqualTo(new TomlDateTime(dateTime)));
+            Assert.That(converted.DateTime.Offset, Is.EqualTo(TimeSpan.Zero));
+            Assert.That(converted.DateTime.DateTime, Is.EqualTo(DateTime.SpecifyKind(dateTime, DateTimeKind.Unspecified)));
+        }
+    }
+
+    [Test]
     public void SyntaxParser_KeepsFractionalSecondsBeyondTicksInSourceText()
     {
         const string toml = "a = 1979-05-27T00:32:00.123456789Z\nb = 1979-05-27 00:32:00.123456789\nc = 00:32:00.123456789\n";

@@ -238,6 +238,7 @@ public record struct TomlDateTime(DateTimeOffset DateTime, int SecondPrecision, 
     /// </summary>
     public static implicit operator TomlDateTime(DateTime dateTime)
     {
-        return new TomlDateTime(dateTime, 0, TomlDateTimeKind.LocalDateTime);
+        // Same as the DateTime constructor: a local date-time has no offset, so the machine one is not applied.
+        return new TomlDateTime(dateTime);
     }
 }
