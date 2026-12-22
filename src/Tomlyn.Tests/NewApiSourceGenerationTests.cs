@@ -340,6 +340,15 @@ public sealed class GeneratedTomlObjectPayload
     public TomlObject? Node { get; set; }
 }
 
+public sealed class GeneratedTomlContainersPayload
+{
+    public TomlTable? Table { get; set; }
+
+    public TomlArray? Array { get; set; }
+
+    public TomlTableArray? Tables { get; set; }
+}
+
 public sealed class GeneratedStringEnumPayload
 {
     public List<GeneratedStringEnumKind> Order { get; set; } =
@@ -542,6 +551,11 @@ internal partial class TestTomlSerializerContextEnumsAndObjects : TomlSerializer
 [TomlSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
 [TomlSerializable(typeof(GeneratedTomlObjectPayload))]
 internal partial class TestTomlSerializerContextTomlObject : TomlSerializerContext
+{
+}
+
+[TomlSerializable(typeof(GeneratedTomlContainersPayload))]
+internal partial class TestTomlSerializerContextTomlContainers : TomlSerializerContext
 {
 }
 
@@ -1423,6 +1437,21 @@ public class NewApiSourceGenerationTests
         Assert.That(roundtrip, Is.Not.Null);
         Assert.That(roundtrip!.Node, Is.InstanceOf<TomlArray>());
         Assert.That((TomlArray)roundtrip.Node!, Is.EqualTo(new TomlArray { "x", 2L }));
+    }
+
+    [Test]
+    public void GeneratedContext_CanSerializeTomlContainerProperties()
+    {
+        var payload = new GeneratedTomlContainersPayload
+        {
+            Table = new TomlTable { ["nested"] = new TomlTable { ["answer"] = 42L } },
+            Array = new TomlArray { "x", 2L },
+            Tables = new TomlTableArray { new TomlTable { ["name"] = "a" } },
+        };
+
+        var toml = TomlSerializer.Serialize(payload, TestTomlSerializerContextTomlContainers.Default.GeneratedTomlContainersPayload);
+
+        Assert.That(toml, Is.EqualTo(TomlSerializer.Serialize(payload)));
     }
 
     [Test]
