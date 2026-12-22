@@ -216,4 +216,27 @@ public class NewApiFormattingOptionsTests
 
         Assert.That(toml, Is.EqualTo(ExpectedBlankLineBeforeTableHeaders));
     }
+
+    [TestCase("Microsoft.Hosting", "Microsoft")]
+    [TestCase("a.b.c", "a.b")]
+    public void DottedKeyExpansion_KeyThatWouldReplaceAnotherValue_Throws(string first, string second)
+    {
+        var options = new TomlSerializerOptions { DottedKeyHandling = TomlDottedKeyHandling.Expand };
+        var values = new Dictionary<string, string> { [first] = "x", [second] = "y" };
+
+        Assert.Throws<TomlException>(() => TomlSerializer.Serialize(values, options));
+    }
+
+    [Test]
+    public void DottedKeyExpansion_ReplacesEmptyTable()
+    {
+        var options = new TomlSerializerOptions { DottedKeyHandling = TomlDottedKeyHandling.Expand };
+        var values = new Dictionary<string, object>
+        {
+            ["a"] = new TomlTable { ["b"] = new TomlTable() },
+            ["a.b"] = new TomlTable { ["x"] = 1L },
+        };
+
+        Assert.That(TomlSerializer.Serialize(values, options), Is.EqualTo("[a.b]\nx = 1\n"));
+    }
 }
