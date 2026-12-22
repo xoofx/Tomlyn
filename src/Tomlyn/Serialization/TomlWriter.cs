@@ -394,6 +394,12 @@ public sealed class TomlWriter
         var effectiveDottedKeyHandling = dottedKeyHandling ?? Options.DottedKeyHandling;
         if (isLiteralPropertyName || effectiveDottedKeyHandling != TomlDottedKeyHandling.Expand || propertyName.IndexOf('.') < 0)
         {
+            // An earlier dotted key may have been expanded into a table with this name.
+            if (effectiveDottedKeyHandling == TomlDottedKeyHandling.Expand && table.TryGetValue(propertyName, out var expanded) && expanded is TomlTable)
+            {
+                throw new TomlException($"Cannot write key '{propertyName}' because it is already set to a table.");
+            }
+
             table[propertyName] = value;
             return;
         }
@@ -438,6 +444,12 @@ public sealed class TomlWriter
         {
             table[propertyName] = value;
             return;
+        }
+
+        // An empty table holds no value, so replacing it loses nothing.
+        if (current.TryGetValue(leaf, out var previous) && previous is not TomlTable { Count: 0 })
+        {
+            throw new TomlException($"Cannot expand dotted key '{propertyName}' because '{leaf}' is already set.");
         }
 
         current[leaf] = value;
