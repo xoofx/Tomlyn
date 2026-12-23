@@ -69,6 +69,19 @@ public sealed class Toml11ParsingTests
     }
 
     [Test]
+    [TestCase("a = \"b\\")]
+    [TestCase("a = \"b\\x")]
+    [TestCase("a = \"b\\u12")]
+    [TestCase("a = \"\"\"b\\")]
+    [TestCase("\"a\\")]
+    [TestCase("[\"a\\")]
+    public void BasicString_EndingInAnUnfinishedEscape_IsRejected(string toml)
+    {
+        Assert.That(SyntaxParser.Parse(toml).HasErrors, Is.True);
+        Assert.Throws<TomlException>(() => TomlSerializer.Deserialize<TomlTable>(toml));
+    }
+
+    [Test]
     public void BasicString_InvalidByteEscape_ThrowsWithLocation()
     {
         var options = new TomlSerializerOptions { RootValueHandling = TomlRootValueHandling.WrapInRootKey };

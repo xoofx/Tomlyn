@@ -1230,6 +1230,11 @@ namespace Tomlyn.Parsing
                 if (c != '\\' || !TryReadEscapeChar(ref end))
                 {
                     c = _c;
+                    if (c == Eof)
+                    {
+                        break;
+                    }
+
                     if (!isMultiLine && CharHelper.IsNewLine(c))
                     {
                         AddError("Invalid newline in a string", _position, _position);
@@ -1566,6 +1571,12 @@ namespace Tomlyn.Parsing
             }
 
             c = _c;
+            if (c == Eof)
+            {
+                // There is no character to report: the caller reports the missing end of the string.
+                return false;
+            }
+
             AddError($"Unexpected escape character [{c}] in string. Only b t n f r e \\ \" xHH u0000-uFFFF U00000000-UFFFFFFFF are allowed", _position, _position);
             return false;
         }
