@@ -31,6 +31,19 @@ public sealed class Toml11ParsingTests
     }
 
     [Test]
+    [TestCase("a = { b =\n1 }")]
+    [TestCase("a = { b =\r\n1 }")]
+    [TestCase("a = { b = # comment\n1 }")]
+    [TestCase("a = { b =\n[1] }")]
+    [TestCase("a = { b = { c =\n1 } }")]
+    [TestCase("a = [{ b =\n1 }]")]
+    public void InlineTable_NewLineBetweenEqualAndValue_IsRejected(string toml)
+    {
+        Assert.That(SyntaxParser.Parse(toml).HasErrors, Is.True);
+        Assert.Throws<TomlException>(() => TomlSerializer.Deserialize<TomlTable>(toml));
+    }
+
+    [Test]
     public void LocalTime_MinuteOnly_IsAccepted()
     {
         var reader = TomlReader.Create("t = 07:32\n");
