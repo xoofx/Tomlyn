@@ -286,6 +286,10 @@ public sealed class GeneratedCollectionsPayload
     public ISet<string>? Tags { get; set; }
 
     public HashSet<int>? Values { get; set; }
+
+#if NET
+    public IReadOnlySet<int>? ReadOnly { get; set; }
+#endif
 }
 
 public sealed class GeneratedNullablePayload
@@ -1277,6 +1281,7 @@ public class NewApiSourceGenerationTests
             ids = [1, 2, 1]
             tags = ["x", "y", "x"]
             values = [10, 20, 10]
+            readOnly = [3, 4, 3]
             """;
 
         var payload = TomlSerializer.Deserialize(toml, context.GeneratedCollectionsPayload);
@@ -1293,6 +1298,9 @@ public class NewApiSourceGenerationTests
         Assert.That(payload.Tags!, Has.Count.EqualTo(2));
         Assert.That(payload.Values, Is.Not.Null);
         Assert.That(payload.Values!, Has.Count.EqualTo(2));
+#if NET
+        Assert.That(payload.ReadOnly, Is.EquivalentTo(new[] { 3, 4 }));
+#endif
 
         var roundtripToml = TomlSerializer.Serialize(payload, context.GeneratedCollectionsPayload);
         var roundtrip = TomlSerializer.Deserialize(roundtripToml, context.GeneratedCollectionsPayload);
@@ -1305,6 +1313,9 @@ public class NewApiSourceGenerationTests
         Assert.That(roundtrip.Tags!.SetEquals(payload.Tags!), Is.True);
         Assert.That(roundtrip.Values, Is.Not.Null);
         Assert.That(roundtrip.Values!.SetEquals(payload.Values!), Is.True);
+#if NET
+        Assert.That(roundtrip.ReadOnly, Is.EquivalentTo(payload.ReadOnly!));
+#endif
     }
 
     [Test]
