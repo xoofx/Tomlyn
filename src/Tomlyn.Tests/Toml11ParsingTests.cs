@@ -69,6 +69,33 @@ public sealed class Toml11ParsingTests
     }
 
     [Test]
+    [TestCase("a = \"\"\"x\\ \ny\"\"\"", "xy")]
+    [TestCase("a = \"\"\"x\\ \r\ny\"\"\"", "xy")]
+    [TestCase("a = \"\"\"x\\\t\ny\"\"\"", "xy")]
+    [TestCase("a = \"\"\"x\\  \n  y\"\"\"", "xy")]
+    [TestCase("a = \"\"\"\\ \n\"\"\"", "")]
+    [TestCase("a = \"\"\"x\\\n\\ \ny\"\"\"", "xy")]
+    public void MultiLineBasicString_LineEndingBackslash_AllowsTrailingWhitespace(string toml, string expected)
+    {
+        Assert.That(SyntaxParser.Parse(toml).HasErrors, Is.False);
+        Assert.That(TomlSerializer.Deserialize<TomlTable>(toml)!["a"], Is.EqualTo(expected));
+    }
+
+    [Test]
+    [TestCase("a = \"x\\\ny\"")]
+    [TestCase("a = \"x\\ \n y\"")]
+    [TestCase("a = \"x\\\ty\"")]
+    [TestCase("a = \"x\\ y\"")]
+    [TestCase("\"x\\\ny\" = 1")]
+    [TestCase("a = \"\"\"x\\ y\"\"\"")]
+    [TestCase("a = \"\"\"x\\\ty\"\"\"")]
+    public void BasicString_BackslashBeforeWhitespace_IsRejectedWithoutLineContinuation(string toml)
+    {
+        Assert.That(SyntaxParser.Parse(toml).HasErrors, Is.True);
+        Assert.Throws<TomlException>(() => TomlSerializer.Deserialize<TomlTable>(toml));
+    }
+
+    [Test]
     public void BasicString_InvalidByteEscape_ThrowsWithLocation()
     {
         var options = new TomlSerializerOptions { RootValueHandling = TomlRootValueHandling.WrapInRootKey };

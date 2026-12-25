@@ -1227,7 +1227,7 @@ namespace Tomlyn.Parsing
                     AddError($"Invalid \\r not followed by \\n", _position, _position);
                 }
 
-                if (c != '\\' || !TryReadEscapeChar(ref end))
+                if (c != '\\' || !TryReadEscapeChar(ref end, isMultiLine))
                 {
                     c = _c;
                     if (!isMultiLine && CharHelper.IsNewLine(c))
@@ -1418,7 +1418,7 @@ namespace Tomlyn.Parsing
             }
         }
 
-        private bool TryReadEscapeChar(ref TextPosition end)
+        private bool TryReadEscapeChar(ref TextPosition end, bool isMultiLine)
         {
             var decodeScalars = DecodeScalars;
             end = _position;
@@ -1506,8 +1506,19 @@ namespace Tomlyn.Parsing
                 case '\t':
                 case '\r':
                 case '\n':
-                    var startWithSpace = c == ' ';
                     var startPosition = _position;
+                    if (!isMultiLine)
+                    {
+                        // Only a multi-line string can continue on the next line. A newline is reported by the caller.
+                        if (!CharHelper.IsNewLine(c))
+                        {
+                            AddError("Invalid escape `\\`. A line can only be continued in a multi-line string.", startPosition, startPosition);
+                        }
+
+                        return false;
+                    }
+
+                    var skippedNewLine = false;
                     while (true)
                     {
                         c = _c;
@@ -1516,11 +1527,12 @@ namespace Tomlyn.Parsing
                             break;
                         }
 
+                        skippedNewLine |= CharHelper.IsNewLine(c);
                         end = _position;
                         NextChar();
                     }
 
-                    if (startWithSpace && end.Line == startPosition.Line)
+                    if (!skippedNewLine)
                     {
                         AddError("Invalid escape `\\`. It must skip at least one line.", startPosition, startPosition);
                     }
