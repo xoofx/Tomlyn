@@ -31,6 +31,20 @@ public sealed class NewApiCollectionTypeParityTests
         Assert.That(result.Contains("b"), Is.True);
     }
 
+#if NET
+    [Test]
+    public void IReadOnlySet_ShouldRoundTripAsHashSet()
+    {
+        var options = CreateRootArrayOptions();
+        var toml = TomlSerializer.Serialize<IReadOnlySet<int>>(new HashSet<int> { 1, 2 }, options);
+
+        var result = TomlSerializer.Deserialize<IReadOnlySet<int>>(toml, options);
+
+        Assert.That(result, Is.InstanceOf<HashSet<int>>());
+        Assert.That(result!.SetEquals(new[] { 1, 2 }), Is.True);
+    }
+#endif
+
     [Test]
     public void Deserialize_HashSet_ShouldRoundTripValues()
     {
