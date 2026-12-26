@@ -59,6 +59,40 @@ b = true
         }
 
 
+        [TestCase("color = { red = 2 }")]
+        [TestCase("color.red = 2")]
+        [TestCase("color = 2")]
+        public void Parse_SubtableInPreviousArrayElement_AllowsSameKey(string nextEntry)
+        {
+            var input = "[[fruit]]\n[fruit.color]\nred = 1\n[[fruit]]\n" + nextEntry;
+
+            var doc = SyntaxParser.Parse(input, validate: true);
+
+            Assert.False(doc.HasErrors, doc.Diagnostics.ToString());
+        }
+
+        [Test]
+        public void Parse_NestedArrayOfTables_ScopesSubtablesToLatestElement()
+        {
+            var input = "[[fruit]]\n[[fruit.variety]]\n[fruit.variety.color]\nred = 1\n" +
+                        "[[fruit.variety]]\ncolor = 2";
+
+            var doc = SyntaxParser.Parse(input, validate: true);
+
+            Assert.False(doc.HasErrors, doc.Diagnostics.ToString());
+        }
+
+        [TestCase("")]
+        [TestCase("size = 3\n")]
+        public void Parse_SubtableInCurrentArrayElement_RejectsRedefinition(string interveningKey)
+        {
+            var input = "[[fruit]]\ncolor = 1\n" + interveningKey + "[fruit.color]\nred = 2";
+
+            var doc = SyntaxParser.Parse(input, validate: true);
+
+            Assert.True(doc.HasErrors);
+        }
+
         [Test]
         public void TestTableArrayNested()
         {
