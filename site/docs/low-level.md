@@ -181,6 +181,10 @@ Console.WriteLine(doc.ToString());
 
 Both accept `string` and [`TomlLexer`](xref:Tomlyn.Parsing.TomlLexer) inputs. `Parse` also accepts `TextReader`.
 
+With validation enabled (the default), each entry in an array of tables has its own keys.
+For example, `[fruit.color]` belongs to the most recent `[[fruit]]`. The next `[[fruit]]`
+can define its own `color` key, even if it uses an inline table instead of a header.
+
 ### Syntax tree structure
 
 The tree root is [`DocumentSyntax`](xref:Tomlyn.Syntax.DocumentSyntax), which contains:
