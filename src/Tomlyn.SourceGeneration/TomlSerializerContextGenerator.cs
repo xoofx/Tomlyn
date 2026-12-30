@@ -688,6 +688,12 @@ public sealed class TomlSerializerContextGenerator : IIncrementalGenerator
                     .Append(enumerableElementType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat))
                     .AppendLine(">(this, options);");
             }
+            else if (kind is SequenceKind.Stack or SequenceKind.Queue or SequenceKind.ReadOnlyCollection)
+            {
+                builder.Append("        return CreateSourceGenerated").Append(kind.ToString()).Append("TypeInfo<")
+                    .Append(enumerableElementType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat))
+                    .AppendLine(">(this, options);");
+            }
             else if (kind == SequenceKind.HashSet)
             {
                 builder.Append("        return CreateSourceGeneratedHashSetTypeInfo<")
@@ -4557,6 +4563,9 @@ public sealed class TomlSerializerContextGenerator : IIncrementalGenerator
         ImmutableArray = 5,
         ImmutableList = 6,
         ImmutableHashSet = 7,
+        Stack = 8,
+        Queue = 9,
+        ReadOnlyCollection = 10,
     }
 
     private static bool TryGetSequenceElementType(ITypeSymbol type, out ITypeSymbol elementType, out SequenceKind kind)
@@ -4581,6 +4590,27 @@ public sealed class TomlSerializerContextGenerator : IIncrementalGenerator
             {
                 elementType = named.TypeArguments[0];
                 kind = SequenceKind.List;
+                return true;
+            }
+
+            if (constructedFrom == "global::System.Collections.Generic.Stack<T>")
+            {
+                elementType = named.TypeArguments[0];
+                kind = SequenceKind.Stack;
+                return true;
+            }
+
+            if (constructedFrom == "global::System.Collections.Generic.Queue<T>")
+            {
+                elementType = named.TypeArguments[0];
+                kind = SequenceKind.Queue;
+                return true;
+            }
+
+            if (constructedFrom == "global::System.Collections.ObjectModel.ReadOnlyCollection<T>")
+            {
+                elementType = named.TypeArguments[0];
+                kind = SequenceKind.ReadOnlyCollection;
                 return true;
             }
 

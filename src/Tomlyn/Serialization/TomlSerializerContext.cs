@@ -575,6 +575,48 @@ public abstract partial class TomlSerializerContext : ITomlTypeInfoResolver
     }
 
     /// <summary>
+    /// Creates metadata for <see cref="Stack{T}"/> using source-generated resolution for nested elements.
+    /// </summary>
+    /// <remarks>
+    /// This method avoids reflection-based metadata resolution, making it compatible with trimming and NativeAOT.
+    /// </remarks>
+    protected static TomlTypeInfo<Stack<TElement>> CreateSourceGeneratedStackTypeInfo<TElement>(TomlSerializerContext context, TomlSerializerOptions? options = null)
+    {
+        ArgumentGuard.ThrowIfNull(context, nameof(context));
+        return new TomlListConvertedTypeInfo<Stack<TElement>, TElement>(
+            CreateSourceGeneratedListTypeInfo<TElement>(context, options),
+            TomlListConversions.ToStack);
+    }
+
+    /// <summary>
+    /// Creates metadata for <see cref="Queue{T}"/> using source-generated resolution for nested elements.
+    /// </summary>
+    /// <remarks>
+    /// This method avoids reflection-based metadata resolution, making it compatible with trimming and NativeAOT.
+    /// </remarks>
+    protected static TomlTypeInfo<Queue<TElement>> CreateSourceGeneratedQueueTypeInfo<TElement>(TomlSerializerContext context, TomlSerializerOptions? options = null)
+    {
+        ArgumentGuard.ThrowIfNull(context, nameof(context));
+        return new TomlListConvertedTypeInfo<Queue<TElement>, TElement>(
+            CreateSourceGeneratedListTypeInfo<TElement>(context, options),
+            TomlListConversions.ToQueue);
+    }
+
+    /// <summary>
+    /// Creates metadata for <see cref="System.Collections.ObjectModel.ReadOnlyCollection{T}"/> using source-generated resolution for nested elements.
+    /// </summary>
+    /// <remarks>
+    /// This method avoids reflection-based metadata resolution, making it compatible with trimming and NativeAOT.
+    /// </remarks>
+    protected static TomlTypeInfo<System.Collections.ObjectModel.ReadOnlyCollection<TElement>> CreateSourceGeneratedReadOnlyCollectionTypeInfo<TElement>(TomlSerializerContext context, TomlSerializerOptions? options = null)
+    {
+        ArgumentGuard.ThrowIfNull(context, nameof(context));
+        return new TomlListConvertedTypeInfo<System.Collections.ObjectModel.ReadOnlyCollection<TElement>, TElement>(
+            CreateSourceGeneratedListTypeInfo<TElement>(context, options),
+            TomlListConversions.ToReadOnlyCollection);
+    }
+
+    /// <summary>
     /// Creates metadata for a mutable collection type using source-generated resolution for nested elements.
     /// </summary>
     /// <remarks>

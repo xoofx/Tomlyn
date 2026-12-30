@@ -6,6 +6,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Collections.ObjectModel;
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using Tomlyn.Helpers;
@@ -111,6 +112,21 @@ internal static class TomlBuiltInTypeInfoResolver
                 return (TomlTypeInfo?)Activator.CreateInstance(typeInfoType, options);
             }
 
+            if (genericDefinition == typeof(Stack<>))
+            {
+                return CreateListConvertedTypeInfo(nameof(CreateStackTypeInfo), args[0], options);
+            }
+
+            if (genericDefinition == typeof(Queue<>))
+            {
+                return CreateListConvertedTypeInfo(nameof(CreateQueueTypeInfo), args[0], options);
+            }
+
+            if (genericDefinition == typeof(ReadOnlyCollection<>))
+            {
+                return CreateListConvertedTypeInfo(nameof(CreateReadOnlyCollectionTypeInfo), args[0], options);
+            }
+
             if (genericDefinition == typeof(HashSet<>))
             {
                 var typeInfoType = typeof(TomlHashSetTypeInfo<>).MakeGenericType(args[0]);
@@ -191,6 +207,31 @@ internal static class TomlBuiltInTypeInfoResolver
 
         return null;
     }
+
+    [RequiresUnreferencedCode(ReflectionBasedSerializationMessage)]
+    [RequiresDynamicCode(ReflectionBasedSerializationMessage)]
+    private static TomlTypeInfo CreateListConvertedTypeInfo(string factoryName, Type elementType, TomlSerializerOptions options)
+    {
+        var factory = typeof(TomlBuiltInTypeInfoResolver)
+            .GetMethod(factoryName, BindingFlags.NonPublic | BindingFlags.Static)!
+            .MakeGenericMethod(elementType);
+        return (TomlTypeInfo)factory.Invoke(null, [options])!;
+    }
+
+    [RequiresUnreferencedCode(ReflectionBasedSerializationMessage)]
+    [RequiresDynamicCode(ReflectionBasedSerializationMessage)]
+    private static TomlTypeInfo CreateStackTypeInfo<TElement>(TomlSerializerOptions options)
+        => new TomlListConvertedTypeInfo<Stack<TElement>, TElement>(new TomlListTypeInfo<TElement>(options), TomlListConversions.ToStack);
+
+    [RequiresUnreferencedCode(ReflectionBasedSerializationMessage)]
+    [RequiresDynamicCode(ReflectionBasedSerializationMessage)]
+    private static TomlTypeInfo CreateQueueTypeInfo<TElement>(TomlSerializerOptions options)
+        => new TomlListConvertedTypeInfo<Queue<TElement>, TElement>(new TomlListTypeInfo<TElement>(options), TomlListConversions.ToQueue);
+
+    [RequiresUnreferencedCode(ReflectionBasedSerializationMessage)]
+    [RequiresDynamicCode(ReflectionBasedSerializationMessage)]
+    private static TomlTypeInfo CreateReadOnlyCollectionTypeInfo<TElement>(TomlSerializerOptions options)
+        => new TomlListConvertedTypeInfo<ReadOnlyCollection<TElement>, TElement>(new TomlListTypeInfo<TElement>(options), TomlListConversions.ToReadOnlyCollection);
 
     [RequiresUnreferencedCode(ReflectionBasedSerializationMessage)]
     [RequiresDynamicCode(ReflectionBasedSerializationMessage)]

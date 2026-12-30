@@ -5,6 +5,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Collections.ObjectModel;
 using System.Diagnostics.CodeAnalysis;
 using Tomlyn.Helpers;
 
@@ -589,6 +590,66 @@ internal sealed class TomlMutableCollectionTypeInfo<TCollection, TElement> : Tom
 
         return (TElement)_elementTypeInfo!.ReadAsObject(reader)!;
     }
+}
+
+/// <summary>
+/// Maps a collection that elements cannot be added to through <see cref="ICollection{T}"/> to a TOML array, by way of a list.
+/// </summary>
+internal sealed class TomlListConvertedTypeInfo<TCollection, TElement> : TomlTypeInfo<TCollection>
+    where TCollection : IEnumerable<TElement>
+{
+    private readonly TomlTypeInfo<List<TElement>> _listTypeInfo;
+    private readonly Func<List<TElement>, TCollection> _createCollection;
+
+    public TomlListConvertedTypeInfo(TomlTypeInfo<List<TElement>> listTypeInfo, Func<List<TElement>, TCollection> createCollection)
+        : base(listTypeInfo.Options)
+    {
+        _listTypeInfo = listTypeInfo;
+        _createCollection = createCollection;
+    }
+
+    public override void Write(TomlWriter writer, TCollection value)
+    {
+        ArgumentGuard.ThrowIfNull(value, nameof(value));
+        _listTypeInfo.Write(writer, new List<TElement>(value));
+    }
+
+    public override TCollection? Read(TomlReader reader) => _createCollection(_listTypeInfo.Read(reader)!);
+
+    internal override bool TryReadHeaderExtension(TomlReader reader, object existingValue, out object? value)
+    {
+        value = existingValue;
+        if (existingValue is not TCollection collection)
+        {
+            return false;
+        }
+
+        var list = new List<TElement>(collection);
+        if (!_listTypeInfo.TryReadHeaderExtension(reader, list, out _))
+        {
+            return false;
+        }
+
+        value = _createCollection(list);
+        return true;
+    }
+}
+
+/// <summary>
+/// Creates the collections that <see cref="TomlListConvertedTypeInfo{TCollection, TElement}"/> reads.
+/// </summary>
+internal static class TomlListConversions
+{
+    // The first element of the array is the top of the stack, which is the order a stack is written in.
+    public static Stack<TElement> ToStack<TElement>(List<TElement> list)
+    {
+        list.Reverse();
+        return new Stack<TElement>(list);
+    }
+
+    public static Queue<TElement> ToQueue<TElement>(List<TElement> list) => new(list);
+
+    public static ReadOnlyCollection<TElement> ToReadOnlyCollection<TElement>(List<TElement> list) => new(list);
 }
 
 [RequiresUnreferencedCode("Reflection-based TOML serialization is not compatible with trimming/NativeAOT. Use a source-generated TomlSerializerContext or pass a TomlTypeInfo instance.")]
