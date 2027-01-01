@@ -58,17 +58,6 @@ public sealed class Toml11ParsingTests
     }
 
     [Test]
-    public void BasicString_ByteAndEscapeEscapes_AreDecoded()
-    {
-        var reader = TomlReader.Create("s = \"A\\e\\x41\"\n");
-        reader.Read(); // StartDocument
-        reader.Read(); // StartTable
-        reader.Read(); // PropertyName
-        reader.Read(); // String
-        Assert.That(reader.GetString(), Is.EqualTo("A\u001BA"));
-    }
-
-    [Test]
     [TestCase("a = \"\"\"x\\ \ny\"\"\"", "xy")]
     [TestCase("a = \"\"\"x\\ \r\ny\"\"\"", "xy")]
     [TestCase("a = \"\"\"x\\\t\ny\"\"\"", "xy")]
@@ -95,6 +84,17 @@ public sealed class Toml11ParsingTests
     {
         Assert.That(SyntaxParser.Parse(toml).HasErrors, Is.True);
         Assert.Throws<TomlException>(() => TomlSerializer.Deserialize<TomlTable>(toml));
+    }
+
+    [Test]
+    public void BasicString_ByteAndEscapeEscapes_AreDecoded()
+    {
+        var reader = TomlReader.Create("s = \"A\\e\\x41\"\n");
+        reader.Read(); // StartDocument
+        reader.Read(); // StartTable
+        reader.Read(); // PropertyName
+        reader.Read(); // String
+        Assert.That(reader.GetString(), Is.EqualTo("A\u001BA"));
     }
 
     [Test]
