@@ -364,6 +364,9 @@ Use [`TomlStringStyleAttribute`](xref:Tomlyn.Serialization.TomlStringStyleAttrib
 | Date/time | `DateTime`, `DateTimeOffset`, `DateOnly`, `TimeOnly`, [`TomlDateTime`](xref:Tomlyn.TomlDateTime) |
 | Other | `Guid`, `TimeSpan`, `Uri`, `Version` |
 
+When the target type is `decimal`, Tomlyn parses floating-point literals directly as decimals.
+For example, `price = 12345678901234.56` retains both fractional digits. Writing a `decimal` still goes through `double`, so high-precision values can lose digits during serialization.
+
 ### Collections
 
 Tomlyn supports common .NET collection shapes:

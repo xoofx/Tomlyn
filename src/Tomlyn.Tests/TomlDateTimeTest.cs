@@ -82,6 +82,22 @@ public class TomlDateTimeTest
     }
 
     [Test]
+    [TestCase("19_79-05-27")]
+    [TestCase("1_979-05-27T07:32:00")]
+    [TestCase("19_79-05-27T07:32:00Z")]
+    [TestCase("0_979-05-27")]
+    [TestCase("0_7:32:00")]
+    [TestCase("1_7:32")]
+    public void Underscore_IsRejected(string literal)
+    {
+        // Only numbers can have underscores between their digits.
+        var toml = $"value = {literal}\n";
+
+        Assert.That(SyntaxParser.Parse(toml).HasErrors, Is.True);
+        Assert.Throws<TomlException>(() => TomlSerializer.Deserialize<TomlTable>(toml));
+    }
+
+    [Test]
     [TestCase("23:59:59", 23)]
     [TestCase("20:00", 20)]
     [TestCase("1979-05-27T23:59:59", 23)]

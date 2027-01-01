@@ -157,13 +157,10 @@ namespace Tomlyn.Syntax
             }
             var currentArrayTable = AddObjectPath(table, ObjectKind.TableArray, false, false);
 
-            var savedIndex = _currentArrayIndex;
-            _currentArrayIndex = currentArrayTable.ArrayIndex;
+            _currentPath.Add(currentArrayTable.ArrayIndex);
 
             base.Visit(table);
 
-            currentArrayTable.ArrayIndex++;
-            _currentArrayIndex = savedIndex;
             _currentPath = savedPath;
         }
 
@@ -241,7 +238,7 @@ namespace Tomlyn.Syntax
 
         private ObjectPathValue AddObjectPath(SyntaxNode node, ObjectKind kind, bool isImplicit, bool fromDottedKeys)
         {
-            var currentPath = _currentPath.Clone();
+            var currentPath = _currentPath;
 
             // array-implicit.toml
             if (kind == ObjectKind.TableArray && isImplicit)
@@ -273,7 +270,11 @@ namespace Tomlyn.Syntax
                 }
                 else if (existingValue.Kind == ObjectKind.TableArray)
                 {
-                    _currentPath.Add(existingValue.ArrayIndex);
+                    // A subtable belongs to the latest element. Only a new [[header]] advances it.
+                    if (isImplicit)
+                        _currentPath.Add(existingValue.ArrayIndex);
+                    else
+                        existingValue.ArrayIndex++;
                 }
                 else if (existingValue.IsImplicit && !isImplicit)
                 {
@@ -289,7 +290,7 @@ namespace Tomlyn.Syntax
             else
             {
                 existingValue = new ObjectPathValue(node, kind, isImplicit, fromDottedKeys);
-                _maps.Add(currentPath, existingValue);
+                _maps.Add(currentPath.Clone(), existingValue);
             }
             return existingValue;
         }
@@ -311,6 +312,7 @@ namespace Tomlyn.Syntax
         public override void Visit(ArraySyntax array)
         {
             var savedIndex = _currentArrayIndex;
+            _currentArrayIndex = 0;
 
             if (array.OpenBracket == null)
             {
@@ -349,13 +351,20 @@ namespace Tomlyn.Syntax
 
         public override void Visit(ArrayItemSyntax arrayItem)
         {
-            _currentPath.Add(_currentArrayIndex);
+            // Siblings share the parent path. Only containers can introduce nested keys.
+            var parentPath = _currentPath;
+            if (arrayItem.Value is ArraySyntax or InlineTableSyntax)
+            {
+                _currentPath = parentPath.Clone();
+                _currentPath.Add(_currentArrayIndex);
+            }
 
             if (arrayItem.Value == null)
             {
                 _diagnostics.Error(arrayItem.Span, $"The array item [{_currentArrayIndex}] must have a non null value");
             }
             base.Visit(arrayItem);
+            _currentPath = parentPath;
             _currentArrayIndex++;
         }
 
@@ -387,7 +396,10 @@ namespace Tomlyn.Syntax
 
             public ObjectPath Clone()
             {
-                return (ObjectPath) MemberwiseClone();
+                // A sibling key must not overwrite the backing list of a path already in _maps.
+                var copy = new ObjectPath { _hashCode = _hashCode };
+                copy.AddRange(this);
+                return copy;
             }
 
             public override bool Equals(object? obj)
