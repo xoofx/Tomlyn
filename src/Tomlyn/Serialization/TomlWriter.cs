@@ -22,6 +22,7 @@ public sealed class TomlWriter
     private readonly int _effectiveMaxDepth;
     private readonly TomlSerializationOperationState _operationState;
     private object? _root;
+    private HashSet<TomlTable>? _expandedMemberTables;
     private string? _pendingPropertyName;
     private bool _pendingPropertyNameIsLiteral;
     private TomlDottedKeyHandling? _pendingPropertyDottedKeyHandling;
@@ -391,9 +392,16 @@ public sealed class TomlWriter
 
     private void WriteTableValue(TomlTable table, string propertyName, object value, bool isLiteralPropertyName, TomlDottedKeyHandling? dottedKeyHandling)
     {
-        var effectiveDottedKeyHandling = dottedKeyHandling ?? Options.DottedKeyHandling;
-        if (isLiteralPropertyName || effectiveDottedKeyHandling != TomlDottedKeyHandling.Expand || propertyName.IndexOf('.') < 0)
+        var expand = (dottedKeyHandling ?? Options.DottedKeyHandling) == TomlDottedKeyHandling.Expand;
+        if (isLiteralPropertyName || !expand || propertyName.IndexOf('.') < 0)
         {
+            if ((expand || _expandedMemberTables is not null) &&
+                table.TryGetValue(propertyName, out var previousValue) && previousValue is TomlTable previousTable &&
+                (expand || _expandedMemberTables!.Contains(previousTable)))
+            {
+                throw new TomlException($"Cannot write key '{propertyName}' because it is already set to a table.");
+            }
+
             table[propertyName] = value;
             return;
         }
@@ -440,7 +448,20 @@ public sealed class TomlWriter
             return;
         }
 
+        // An empty table holds no value, so replacing it loses nothing.
+        if (current.TryGetValue(leaf, out var previous) && previous is not TomlTable { Count: 0 })
+        {
+            throw new TomlException($"Cannot expand dotted key '{propertyName}' because '{leaf}' is already set.");
+        }
+
         current[leaf] = value;
+
+        // A type can expand member names while extension data still uses the global Literal
+        // policy. Protect the actual prefix table, not unrelated literal keys with the same name.
+        if (Options.DottedKeyHandling == TomlDottedKeyHandling.Literal)
+        {
+            (_expandedMemberTables ??= new()).Add((TomlTable)table[segments[0]]);
+        }
     }
 
     private void ValidateContainerDepth()
