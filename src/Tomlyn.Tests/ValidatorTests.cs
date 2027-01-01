@@ -71,6 +71,15 @@ b = true
             Assert.False(doc.HasErrors, doc.Diagnostics.ToString());
         }
 
+        [TestCase("a = [{v=1}, {v=1,v=2}]", "a.[1].v")]
+        [TestCase("a = [0, [{v=1,v=2}]]", "a.[1].[0].v")]
+        public void Parse_DuplicateInArray_ReportsOnlyContainingIndices(string input, string path)
+        {
+            var doc = SyntaxParser.Parse(input, validate: true);
+
+            StringAssert.Contains($"`{path}`", doc.Diagnostics.ToString());
+        }
+
         [Test]
         public void Parse_NestedArrayOfTables_ScopesSubtablesToLatestElement()
         {

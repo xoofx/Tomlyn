@@ -312,6 +312,7 @@ namespace Tomlyn.Syntax
         public override void Visit(ArraySyntax array)
         {
             var savedIndex = _currentArrayIndex;
+            _currentArrayIndex = 0;
 
             if (array.OpenBracket == null)
             {
@@ -350,13 +351,20 @@ namespace Tomlyn.Syntax
 
         public override void Visit(ArrayItemSyntax arrayItem)
         {
-            _currentPath.Add(_currentArrayIndex);
+            // Siblings share the parent path. Only containers can introduce nested keys.
+            var parentPath = _currentPath;
+            if (arrayItem.Value is ArraySyntax or InlineTableSyntax)
+            {
+                _currentPath = parentPath.Clone();
+                _currentPath.Add(_currentArrayIndex);
+            }
 
             if (arrayItem.Value == null)
             {
                 _diagnostics.Error(arrayItem.Span, $"The array item [{_currentArrayIndex}] must have a non null value");
             }
             base.Visit(arrayItem);
+            _currentPath = parentPath;
             _currentArrayIndex++;
         }
 
