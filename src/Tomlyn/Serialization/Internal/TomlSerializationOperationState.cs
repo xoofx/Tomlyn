@@ -15,6 +15,7 @@ internal sealed class TomlSerializationOperationState
 {
     private readonly Dictionary<Type, TomlTypeInfo> _typeInfoCache = new();
     private object? _headerExtensionTarget;
+    private Dictionary<object, object>? _headerElements;
 
     public TomlSerializationOperationState(TomlSerializerOptions options)
     {
@@ -27,6 +28,10 @@ internal sealed class TomlSerializationOperationState
     public TomlSerializerOptions Options { get; }
 
     public TomlSingleOrArrayCollectionHelper SingleOrArrayCollections { get; }
+
+    // Lists backing read-only collections and the most recent batch enqueued for an array
+    // of tables belong to a single read, never to the cached type metadata.
+    public Dictionary<object, object> HeaderElements => _headerElements ??= new();
 
     public DiagnosticsBag? Diagnostics { get; private set; }
 

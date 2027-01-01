@@ -373,7 +373,7 @@ Tomlyn supports common .NET collection shapes:
 
 - **Arrays**: `T[]`, `IList<T>`, `List<T>`, `IReadOnlyList<T>`
 - **Sets**: `ISet<T>`, `HashSet<T>`, `SortedSet<T>`, `IReadOnlySet<T>`
-- **Stacks, queues and read-only collections**: `Stack<T>`, `Queue<T>`, `ReadOnlyCollection<T>`. A stack is written from the top down and read back in the same order.
+- **Stacks, queues and read-only collections**: `Stack<T>`, `Queue<T>`, `ReadOnlyCollection<T>`. Elements are stored in insertion order. For `[1, 2, 3]`, a stack pops `3` first and a queue dequeues `1` first.
 - **Dictionaries**: `IDictionary<string, T>`, `Dictionary<string, T>`, `IReadOnlyDictionary<string, T>`, and any concrete class with a public parameterless constructor that implements `IDictionary<string, T>`, such as `SortedDictionary<string, T>` or a class deriving from `Dictionary<string, T>`. Such a type is created through its own constructor when deserializing, so a comparer it sets is preserved:
 
   ```csharp
@@ -383,6 +383,10 @@ Tomlyn supports common .NET collection shapes:
   internal partial class MyContext : TomlSerializerContext { }
   ```
 - **Immutable collections**: `ImmutableArray<T>`, `ImmutableList<T>`, `ImmutableDictionary<string, T>`, etc.
+
+For these three concrete types, older versions wrote table properties instead of the elements. Empty legacy tables (`Count = 0`, optionally with `Capacity`) still read as empty collections. Nonzero counts are rejected because the missing elements cannot be recovered. New output uses arrays, so a root collection needs the same root wrapping option as a list.
+
+`Populate` pushes or enqueues incoming elements into an existing stack or queue. A read-only collection requires replacement; explicit population of a get-only read-only collection throws. Use arrays, not `[TomlSingleOrArray]`, for these types. Reopened arrays of tables append in document order. A subtable can extend a queue's last element in place, but cannot replace it (for example, when the element is a struct).
 
 ### DOM types
 

@@ -163,6 +163,10 @@ internal partial class MyTomlContext : TomlSerializerContext
 
 Use `TomlPolymorphismOptions.DerivedTypeMappings` and `[TomlDerivedTypeMapping]` additively with existing base-type attributes. Base-type registrations still take precedence when the same discriminator or derived type is registered more than once.
 
+### Collection order
+
+`Stack<T>`, `Queue<T>` and `ReadOnlyCollection<T>` now [serialize as arrays](site/docs/serialization.md#collections) instead of tables containing only collection properties. The last array value is the top of a stack; the first is the front of a queue.
+
 ### Single Value Or Array Collections
 
 ```csharp

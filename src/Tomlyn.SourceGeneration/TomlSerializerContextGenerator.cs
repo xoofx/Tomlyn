@@ -672,7 +672,7 @@ public sealed class TomlSerializerContextGenerator : IIncrementalGenerator
                     .Append(enumerableElementType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat))
                     .AppendLine(">(this, options);");
             }
-            else if (kind == SequenceKind.ListBackedEnumerable)
+            else if (kind is SequenceKind.ListBackedEnumerable or SequenceKind.ListConverted)
             {
                 builder.Append("        return CreateSourceGeneratedListBackedEnumerableTypeInfo<")
                     .Append(typeName)
@@ -685,12 +685,6 @@ public sealed class TomlSerializerContextGenerator : IIncrementalGenerator
                 builder.Append("        return CreateSourceGeneratedMutableCollectionTypeInfo<")
                     .Append(typeName)
                     .Append(", ")
-                    .Append(enumerableElementType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat))
-                    .AppendLine(">(this, options);");
-            }
-            else if (kind is SequenceKind.Stack or SequenceKind.Queue or SequenceKind.ReadOnlyCollection)
-            {
-                builder.Append("        return CreateSourceGenerated").Append(kind.ToString()).Append("TypeInfo<")
                     .Append(enumerableElementType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat))
                     .AppendLine(">(this, options);");
             }
@@ -4563,9 +4557,7 @@ public sealed class TomlSerializerContextGenerator : IIncrementalGenerator
         ImmutableArray = 5,
         ImmutableList = 6,
         ImmutableHashSet = 7,
-        Stack = 8,
-        Queue = 9,
-        ReadOnlyCollection = 10,
+        ListConverted = 8,
     }
 
     private static bool TryGetSequenceElementType(ITypeSymbol type, out ITypeSymbol elementType, out SequenceKind kind)
@@ -4593,24 +4585,13 @@ public sealed class TomlSerializerContextGenerator : IIncrementalGenerator
                 return true;
             }
 
-            if (constructedFrom == "global::System.Collections.Generic.Stack<T>")
+            if (constructedFrom is
+                "global::System.Collections.Generic.Stack<T>" or
+                "global::System.Collections.Generic.Queue<T>" or
+                "global::System.Collections.ObjectModel.ReadOnlyCollection<T>")
             {
                 elementType = named.TypeArguments[0];
-                kind = SequenceKind.Stack;
-                return true;
-            }
-
-            if (constructedFrom == "global::System.Collections.Generic.Queue<T>")
-            {
-                elementType = named.TypeArguments[0];
-                kind = SequenceKind.Queue;
-                return true;
-            }
-
-            if (constructedFrom == "global::System.Collections.ObjectModel.ReadOnlyCollection<T>")
-            {
-                elementType = named.TypeArguments[0];
-                kind = SequenceKind.ReadOnlyCollection;
+                kind = SequenceKind.ListConverted;
                 return true;
             }
 
