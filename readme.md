@@ -48,6 +48,8 @@ var toml = TomlSerializer.Serialize(new { Name = "Ada", Age = 37 });
 var person = TomlSerializer.Deserialize<Person>(toml);
 ```
 
+When you deserialize into a `decimal` property, Tomlyn reads the digits directly from the TOML literal.
+
 ### Untyped model (`TomlTable`)
 
 ```csharp

@@ -531,7 +531,7 @@ internal sealed class TomlDecimalConverter : TomlConverter<decimal>
 
         try
         {
-            var value = (decimal)raw;
+            var value = reader.GetDecimal();
             reader.Read();
             return value;
         }
