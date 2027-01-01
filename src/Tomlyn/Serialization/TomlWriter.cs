@@ -22,6 +22,7 @@ public sealed class TomlWriter
     private readonly int _effectiveMaxDepth;
     private readonly TomlSerializationOperationState _operationState;
     private object? _root;
+    private HashSet<TomlTable>? _expandedMemberTables;
     private string? _pendingPropertyName;
     private bool _pendingPropertyNameIsLiteral;
     private TomlDottedKeyHandling? _pendingPropertyDottedKeyHandling;
@@ -391,11 +392,12 @@ public sealed class TomlWriter
 
     private void WriteTableValue(TomlTable table, string propertyName, object value, bool isLiteralPropertyName, TomlDottedKeyHandling? dottedKeyHandling)
     {
-        var effectiveDottedKeyHandling = dottedKeyHandling ?? Options.DottedKeyHandling;
-        if (isLiteralPropertyName || effectiveDottedKeyHandling != TomlDottedKeyHandling.Expand || propertyName.IndexOf('.') < 0)
+        var expand = (dottedKeyHandling ?? Options.DottedKeyHandling) == TomlDottedKeyHandling.Expand;
+        if (isLiteralPropertyName || !expand || propertyName.IndexOf('.') < 0)
         {
-            // An earlier dotted key may have been expanded into a table with this name.
-            if (effectiveDottedKeyHandling == TomlDottedKeyHandling.Expand && table.TryGetValue(propertyName, out var expanded) && expanded is TomlTable)
+            if ((expand || _expandedMemberTables is not null) &&
+                table.TryGetValue(propertyName, out var previousValue) && previousValue is TomlTable previousTable &&
+                (expand || _expandedMemberTables!.Contains(previousTable)))
             {
                 throw new TomlException($"Cannot write key '{propertyName}' because it is already set to a table.");
             }
@@ -453,6 +455,13 @@ public sealed class TomlWriter
         }
 
         current[leaf] = value;
+
+        // A type can expand member names while extension data still uses the global Literal
+        // policy. Protect the actual prefix table, not unrelated literal keys with the same name.
+        if (Options.DottedKeyHandling == TomlDottedKeyHandling.Literal)
+        {
+            (_expandedMemberTables ??= new()).Add((TomlTable)table[segments[0]]);
+        }
     }
 
     private void ValidateContainerDepth()

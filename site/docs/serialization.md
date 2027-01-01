@@ -317,7 +317,7 @@ public sealed class Config
 | [`TomlInlineTableAttribute`](xref:Tomlyn.Serialization.TomlInlineTableAttribute) | Property/field | Overrides [`InlineTablePolicy`](xref:Tomlyn.TomlSerializerOptions.InlineTablePolicy) for that property value only. Nested members use their own attributes or global options. |
 | [`TomlStringStyleAttribute`](xref:Tomlyn.Serialization.TomlStringStyleAttribute) | String property/field | Overrides string style for that string value. `PreferLiteralWhenNoEscapes` and `AllowHexEscapes` use [`TomlBooleanPreference.Unspecified`](xref:Tomlyn.Serialization.TomlBooleanPreference.Unspecified) by default, so omitted preferences fall back to global [`StringStylePreferences`](xref:Tomlyn.TomlSerializerOptions.StringStylePreferences). |
 | [`TomlMappingOrderAttribute`](xref:Tomlyn.Serialization.TomlMappingOrderAttribute) | Class/struct | Overrides member ordering for that type. |
-| [`TomlDottedKeyHandlingAttribute`](xref:Tomlyn.Serialization.TomlDottedKeyHandlingAttribute) | Class/struct | Overrides dotted-key handling for member names declared on that type. Dictionary keys written by dictionary members still use dictionary/global handling. |
+| [`TomlDottedKeyHandlingAttribute`](xref:Tomlyn.Serialization.TomlDottedKeyHandlingAttribute) | Class/struct | Overrides dotted-key handling for member names declared on that type. Dictionary and extension-data keys still use the global handling. If a member expands `a.b`, a literal extension key `a.c` stays literal, but `a` throws a `TomlException` rather than replacing the expanded table. |
 
 ### Mapping order
 
