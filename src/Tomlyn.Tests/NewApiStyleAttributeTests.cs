@@ -32,6 +32,9 @@ public sealed class AttributeDottedKeyHolder
     public int Value { get; set; } = 1;
 
     public Dictionary<string, int> Map { get; set; } = new() { ["x.y"] = 2 };
+
+    [TomlExtensionData]
+    public Dictionary<string, object>? Extra { get; set; }
 }
 
 public sealed class AttributeStringStyleHolder
@@ -98,6 +101,33 @@ public class NewApiStyleAttributeTests
         Assert.That(generatedToml, Does.Contain("\"x.y\" = 2"));
         Assert.That(generatedToml, Does.Not.Contain("[Map.x]"));
     }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void TypeDottedKeyOverride_ExtensionDataCannotReplaceExpandedTable(bool generated)
+    {
+        var value = new AttributeDottedKeyHolder { Extra = new() { ["a"] = 2 } };
+
+        Assert.Throws<TomlException>(() => SerializeHolder(value, generated));
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void TypeDottedKeyOverride_DottedExtensionKeyRemainsLiteral(bool generated)
+    {
+        var value = new AttributeDottedKeyHolder { Extra = new() { ["a.c"] = 2 } };
+
+        var toml = SerializeHolder(value, generated);
+
+        Assert.That(toml, Does.Contain("\"a.c\" = 2"));
+        Assert.That(toml, Does.Contain("[a]"));
+        Assert.That(toml, Does.Contain("b = 1"));
+    }
+
+    private static string SerializeHolder(AttributeDottedKeyHolder value, bool generated)
+        => generated
+            ? TomlSerializer.Serialize(value, TestTomlStyleAttributesContext.Default.AttributeDottedKeyHolder)
+            : TomlSerializer.Serialize(value);
 
     [Test]
     public void PropertyStringStyle_UnspecifiedPreferencesFallbackToGlobalOptions()

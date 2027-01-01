@@ -839,6 +839,10 @@ namespace Tomlyn.Parsing
                 // lt1 = 07:32:00
                 // lt2 = 00:32:00.999999
 
+                // The digits read so far are in the buffer without their underscores, which only numbers can have.
+                var digitCount = _textBuilder.Length - (hasLeadingSign ? 1 : 0);
+                var hasUnderscore = _position.Offset - positionFirstDigit.Offset != digitCount;
+
                 // Parse the date/time
                 while (CharHelper.IsDateTime(_c))
                 {
@@ -869,6 +873,11 @@ namespace Tomlyn.Parsing
                     dateTimeAsString = dateTimeAsString.Substring(1);
                 }
 
+                if (hasUnderscore)
+                {
+                    AddError($"Invalid underscore `_` in the offset/local date/time `{dateTimeAsString}`", start, end);
+                }
+
                 TomlDateTime datetime;
                 if (DateTimeRFC3339.TryParseOffsetDateTime(dateTimeAsString, out datetime))
                 {
@@ -894,7 +903,10 @@ namespace Tomlyn.Parsing
                     // Try to recover the date using the standard C# (not necessarily RFC3339)
                     if (DateTime.TryParse(dateTimeAsString, CultureInfo.InvariantCulture, DateTimeStyles.AllowInnerWhite, out var rawTime))
                     {
-                        datetime = new TomlDateTime(rawTime, 0, TomlDateTimeKind.LocalDateTime);
+                        // With an offset in the text, TryParse returns a machine-local DateTime. Converting it
+                        // to a DateTimeOffset with the local offset throws when the instant falls outside
+                        // year 1..9999 (e.g. `0001-01-01T00:00:00+0100` east of UTC), so keep the clock as is.
+                        datetime = new TomlDateTime(rawTime);
                         _token = new SyntaxTokenValue(TokenKind.LocalDateTime, start, end, stringValue: dateTimeAsString);
 
                         // But we produce an error anyway
@@ -1227,9 +1239,14 @@ namespace Tomlyn.Parsing
                     AddError($"Invalid \\r not followed by \\n", _position, _position);
                 }
 
-                if (c != '\\' || !TryReadEscapeChar(ref end))
+                if (c != '\\' || !TryReadEscapeChar(ref end, isMultiLine))
                 {
                     c = _c;
+                    if (c == Eof)
+                    {
+                        break;
+                    }
+
                     if (!isMultiLine && CharHelper.IsNewLine(c))
                     {
                         AddError("Invalid newline in a string", _position, _position);
@@ -1418,7 +1435,7 @@ namespace Tomlyn.Parsing
             }
         }
 
-        private bool TryReadEscapeChar(ref TextPosition end)
+        private bool TryReadEscapeChar(ref TextPosition end, bool isMultiLine)
         {
             var decodeScalars = DecodeScalars;
             end = _position;
@@ -1506,8 +1523,19 @@ namespace Tomlyn.Parsing
                 case '\t':
                 case '\r':
                 case '\n':
-                    var startWithSpace = c == ' ';
                     var startPosition = _position;
+                    if (!isMultiLine)
+                    {
+                        // Only a multi-line string can continue on the next line. A newline is reported by the caller.
+                        if (!CharHelper.IsNewLine(c))
+                        {
+                            AddError("Invalid escape `\\`. A line can only be continued in a multi-line string.", startPosition, startPosition);
+                        }
+
+                        return false;
+                    }
+
+                    var skippedNewLine = false;
                     while (true)
                     {
                         c = _c;
@@ -1516,11 +1544,18 @@ namespace Tomlyn.Parsing
                             break;
                         }
 
+                        // Leave a bare CR for the string loop to diagnose; it cannot continue a line.
+                        if (c == '\r' && PeekChar() != '\n')
+                        {
+                            return true;
+                        }
+
+                        skippedNewLine |= c == '\n';
                         end = _position;
                         NextChar();
                     }
 
-                    if (startWithSpace && end.Line == startPosition.Line)
+                    if (!skippedNewLine)
                     {
                         AddError("Invalid escape `\\`. It must skip at least one line.", startPosition, startPosition);
                     }
@@ -1566,6 +1601,12 @@ namespace Tomlyn.Parsing
             }
 
             c = _c;
+            if (c == Eof)
+            {
+                // There is no character to report: the caller reports the missing end of the string.
+                return false;
+            }
+
             AddError($"Unexpected escape character [{c}] in string. Only b t n f r e \\ \" xHH u0000-uFFFF U00000000-UFFFFFFFF are allowed", _position, _position);
             return false;
         }

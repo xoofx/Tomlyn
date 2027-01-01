@@ -31,6 +31,19 @@ public sealed class Toml11ParsingTests
     }
 
     [Test]
+    [TestCase("a = { b =\n1 }")]
+    [TestCase("a = { b =\r\n1 }")]
+    [TestCase("a = { b = # comment\n1 }")]
+    [TestCase("a = { b =\n[1] }")]
+    [TestCase("a = { b = { c =\n1 } }")]
+    [TestCase("a = [{ b =\n1 }]")]
+    public void InlineTable_NewLineBetweenEqualAndValue_IsRejected(string toml)
+    {
+        Assert.That(SyntaxParser.Parse(toml).HasErrors, Is.True);
+        Assert.Throws<TomlException>(() => TomlSerializer.Deserialize<TomlTable>(toml));
+    }
+
+    [Test]
     public void LocalTime_MinuteOnly_IsAccepted()
     {
         var reader = TomlReader.Create("t = 07:32\n");
@@ -58,6 +71,35 @@ public sealed class Toml11ParsingTests
     }
 
     [Test]
+    [TestCase("a = \"\"\"x\\ \ny\"\"\"", "xy")]
+    [TestCase("a = \"\"\"x\\ \r\ny\"\"\"", "xy")]
+    [TestCase("a = \"\"\"x\\\t\ny\"\"\"", "xy")]
+    [TestCase("a = \"\"\"x\\  \n  y\"\"\"", "xy")]
+    [TestCase("a = \"\"\"\\ \n\"\"\"", "")]
+    [TestCase("a = \"\"\"x\\\n\\ \ny\"\"\"", "xy")]
+    public void MultiLineBasicString_LineEndingBackslash_AllowsTrailingWhitespace(string toml, string expected)
+    {
+        Assert.That(SyntaxParser.Parse(toml).HasErrors, Is.False);
+        Assert.That(TomlSerializer.Deserialize<TomlTable>(toml)!["a"], Is.EqualTo(expected));
+    }
+
+    [Test]
+    [TestCase("a = \"x\\\ny\"")]
+    [TestCase("a = \"x\\ \n y\"")]
+    [TestCase("a = \"x\\\ty\"")]
+    [TestCase("a = \"x\\ y\"")]
+    [TestCase("\"x\\\ny\" = 1")]
+    [TestCase("a = \"\"\"x\\ y\"\"\"")]
+    [TestCase("a = \"\"\"x\\ \ry\"\"\"")]
+    [TestCase("a = \"\"\"x\\\n\ry\"\"\"")]
+    [TestCase("a = \"\"\"x\\\ty\"\"\"")]
+    public void BasicString_BackslashBeforeWhitespace_IsRejectedWithoutLineContinuation(string toml)
+    {
+        Assert.That(SyntaxParser.Parse(toml).HasErrors, Is.True);
+        Assert.Throws<TomlException>(() => TomlSerializer.Deserialize<TomlTable>(toml));
+    }
+
+    [Test]
     public void BasicString_ByteAndEscapeEscapes_AreDecoded()
     {
         var reader = TomlReader.Create("s = \"A\\e\\x41\"\n");
@@ -66,6 +108,19 @@ public sealed class Toml11ParsingTests
         reader.Read(); // PropertyName
         reader.Read(); // String
         Assert.That(reader.GetString(), Is.EqualTo("A\u001BA"));
+    }
+
+    [Test]
+    [TestCase("a = \"b\\")]
+    [TestCase("a = \"b\\x")]
+    [TestCase("a = \"b\\u12")]
+    [TestCase("a = \"\"\"b\\")]
+    [TestCase("\"a\\")]
+    [TestCase("[\"a\\")]
+    public void BasicString_EndingInAnUnfinishedEscape_IsRejected(string toml)
+    {
+        Assert.That(SyntaxParser.Parse(toml).HasErrors, Is.True);
+        Assert.Throws<TomlException>(() => TomlSerializer.Deserialize<TomlTable>(toml));
     }
 
     [Test]

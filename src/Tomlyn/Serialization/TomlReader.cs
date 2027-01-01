@@ -5,6 +5,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using System.IO;
 using Tomlyn.Helpers;
 using Tomlyn.Model;
@@ -603,7 +604,14 @@ public sealed class TomlReader
             return GetInt64();
         }
 
-        return (decimal)GetDouble();
+        // Converting through double can round away digits that fit in a decimal.
+        var literal = GetRawText().Replace("_", string.Empty);
+        if (!decimal.TryParse(literal, NumberStyles.Float, CultureInfo.InvariantCulture, out var value))
+        {
+            throw new OverflowException("The TOML float is outside the range of a decimal.");
+        }
+
+        return value;
     }
 
     /// <summary>
