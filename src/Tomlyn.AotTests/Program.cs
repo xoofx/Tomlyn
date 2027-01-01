@@ -128,6 +128,13 @@ enabled = true
         }
 
         var errors = ValidateModel(model);
+        const string reopened = "[child]\nn = 1\n[other]\nn = 2\n[child.child]\nn = 3\n";
+        var root = TomlSerializer.Deserialize(reopened, AotTomlSerializerContext.Default.InitTable);
+        if (root?.Child?.N != 1 || root.Child.Child?.N != 3)
+        {
+            errors.Add("Reopening an init-only table lost a value.");
+        }
+
         errors.AddRange(ValidateTwitterToml());
         if (errors.Count > 0)
         {
@@ -256,6 +263,15 @@ enabled = true
         return null;
     }
 
+    internal sealed record InitTable
+    {
+        public int N { get; init; }
+
+        public InitTable? Child { get; init; }
+
+        public InitTable? Other { get; init; }
+    }
+
     internal sealed class RootConfig
     {
         public ServerConfig? Server { get; set; }
@@ -319,6 +335,7 @@ enabled = true
 }
 
 [TomlSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.SnakeCaseLower)]
+[TomlSerializable(typeof(Program.InitTable))]
 [TomlSerializable(typeof(Program.RootConfig))]
 [TomlSerializable(typeof(TomlTable))]
 internal partial class AotTomlSerializerContext : TomlSerializerContext

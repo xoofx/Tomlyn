@@ -153,8 +153,44 @@ public sealed record ReopenedTableArrayInitRequired
     public ReopenedTableArrayInitMeta? Meta { get; init; }
 }
 
+public sealed class ReopenedInitClass
+{
+    public long N { get; init; }
+
+    public ReopenedTableArrayInitMeta? Meta { get; init; }
+}
+
+public sealed class ReopenedTransform
+{
+    private long _n;
+
+    public long N { get => _n; init => _n = value + 1; }
+
+    public ReopenedTableArrayInitMeta? Meta { get; init; }
+}
+
+public sealed record ReopenedPositional(long N)
+{
+    public ReopenedTableArrayInitMeta? Meta { get; init; }
+}
+
+public sealed class ReopenedInitializer
+{
+    public long N { get; init; } = System.Math.Abs(-1L);
+
+    public ReopenedTableArrayInitMeta? Meta { get; init; }
+}
+
 public sealed record ReopenedTableArrayInitRoot
 {
+    public ReopenedInitClass? Plain { get; init; }
+
+    public ReopenedTransform? Transform { get; init; }
+
+    public ReopenedPositional? Positional { get; init; }
+
+    public ReopenedInitializer? Initializer { get; init; }
+
     public List<ReopenedTableArrayInitItem>? List { get; init; }
 
     public ReopenedTableArrayInitItem? Single { get; init; }
@@ -781,6 +817,39 @@ public class NewApiReopenedTableArrayTests
 
         Assert.That(root.Single!.N, Is.EqualTo(1));
         Assert.That(root.Single.Meta!.M, Is.EqualTo(3));
+    }
+
+    [Test]
+    public void InitOnlyClass_KeepsMembersWhenReopened([Values] Mode mode)
+    {
+        const string toml = "[plain]\nn = 1\n[other]\nn = 2\n[plain.meta]\nm = 3\n";
+
+        var root = Deserialize<ReopenedTableArrayInitRoot>(mode, toml);
+
+        Assert.That(root.Plain!.N, Is.EqualTo(1));
+        Assert.That(root.Plain.Meta!.M, Is.EqualTo(3));
+    }
+
+    [TestCase("transform")]
+    [TestCase("positional")]
+    [TestCase("initializer")]
+    public void GeneratedInitOnlyTable_DoesNotReplayUserCodeOnReopen(string key)
+    {
+        var toml = $"[{key}]\nn = 1\n[other]\nn = 2\n[{key}.meta]\nm = 3\n";
+
+        var error = Assert.Throws<TomlException>(() => Deserialize<ReopenedTableArrayInitRoot>(Mode.SourceGenerated, toml));
+
+        Assert.That(error!.Message, Does.Contain("Cannot reopen"));
+    }
+
+    [Test]
+    public void TransformingInitializer_StillRunsOnceWithoutReopening([Values] Mode mode)
+    {
+        const string toml = "[transform]\nn = 1\n[transform.meta]\nm = 3\n";
+
+        var root = Deserialize<ReopenedTableArrayInitRoot>(mode, toml);
+
+        Assert.That(root.Transform!.N, Is.EqualTo(2));
     }
 
     [Test]
