@@ -537,6 +537,10 @@ internal partial class TestTomlSerializerContextIncludedPrivateProperty : TomlSe
 [TomlSerializable(typeof(GeneratedEnumAndObjectPayload))]
 internal partial class TestTomlSerializerContextEnumsAndObjects : TomlSerializerContext
 {
+    public TestTomlSerializerContextEnumsAndObjects(TomlConverter converter)
+        : base(new TomlSerializerOptions { Converters = [converter] })
+    {
+    }
 }
 
 [TomlSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
@@ -1398,6 +1402,56 @@ public class NewApiSourceGenerationTests
         Assert.That(roundtrip, Is.Not.Null);
         Assert.That(roundtrip!.Kind, Is.EqualTo(payload.Kind));
         Assert.That(roundtrip.Value, Is.EqualTo(payload.Value));
+    }
+
+    [Test]
+    public void GeneratedContext_PlainObject_ThrowsLikeReflection()
+    {
+        var payload = new GeneratedEnumAndObjectPayload { Value = new object() };
+        var context = new TestTomlSerializerContextEnumsAndObjects(new BoundedObjectConverter(handleObject: false));
+
+        var reflection = Assert.Throws<TomlException>(() => TomlSerializer.Serialize(payload));
+        var generated = Assert.Throws<TomlException>(() => TomlSerializer.Serialize(payload, context.GeneratedEnumAndObjectPayload));
+
+        Assert.That(reflection!.Message, Does.Contain("An untyped System.Object instance cannot be represented as TOML"));
+        Assert.That(generated!.Message, Is.EqualTo(reflection.Message));
+    }
+
+    [Test]
+    public void GeneratedContext_PlainObject_UsesCustomConverter()
+    {
+        var payload = new GeneratedEnumAndObjectPayload { Value = new object() };
+        var context = new TestTomlSerializerContextEnumsAndObjects(new BoundedObjectConverter(handleObject: true));
+
+        var toml = TomlSerializer.Serialize(payload, context.GeneratedEnumAndObjectPayload);
+
+        Assert.That(toml, Does.Contain("value = \"custom\""));
+    }
+
+    private sealed class BoundedObjectConverter(bool handleObject) : TomlConverter
+    {
+        private bool _seenObject;
+
+        public override bool CanConvert(Type typeToConvert)
+        {
+            if (typeToConvert != typeof(object))
+            {
+                return false;
+            }
+
+            // Stop recursive dispatch before it can overflow the test host's stack.
+            if (_seenObject)
+            {
+                throw new InvalidOperationException("Re-entered the untyped object converter.");
+            }
+
+            _seenObject = true;
+            return handleObject;
+        }
+
+        public override object? Read(TomlReader reader, Type typeToConvert) => throw new NotSupportedException();
+
+        public override void Write(TomlWriter writer, object? value) => writer.WriteStringValue("custom");
     }
 
     [Test]

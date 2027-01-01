@@ -6,6 +6,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using Tomlyn.Model;
+using Tomlyn.Serialization.Internal;
 using Tomlyn.Syntax;
 using Tomlyn.Text;
 
@@ -958,15 +959,17 @@ internal sealed class TomlUntypedObjectConverter : TomlConverter
         var runtimeType = value.GetType();
 
         // Custom converters always win (mirrors serializer pipeline).
-        var fromConverters = Tomlyn.Serialization.Internal.TomlTypeInfoResolverPipeline.TryResolveFromConverters(options, runtimeType);
+        var fromConverters = TomlTypeInfoResolverPipeline.TryResolveFromConverters(options, runtimeType);
         if (fromConverters is not null)
         {
             fromConverters.Write(writer, value);
             return;
         }
 
+        // Generated System.Object metadata delegates back here. Skip only that metadata,
+        // so custom resolvers can still supply their own representation.
         var fromResolver = options.TypeInfoResolver?.GetTypeInfo(runtimeType, options);
-        if (fromResolver is not null)
+        if (fromResolver is not null and not TomlUntypedConverterTypeInfo<object>)
         {
             fromResolver.Write(writer, value);
             return;
