@@ -1439,6 +1439,15 @@ public class NewApiSourceGenerationTests
         Assert.That((TomlArray)roundtrip.Node!, Is.EqualTo(new TomlArray { "x", 2L }));
     }
 
+    [TestCase(typeof(TomlTable))]
+    [TestCase(typeof(TomlArray))]
+    [TestCase(typeof(TomlTableArray))]
+    public void Serialize_NullTomlContainer_ThrowsTomlException(Type type)
+    {
+        Assert.Throws<TomlException>(() => TomlSerializer.Serialize((object?)null, type));
+        Assert.Throws<TomlException>(() => TomlSerializer.Serialize((object?)null, type, TestTomlSerializerContextTomlContainers.Default));
+    }
+
     [Test]
     public void GeneratedContext_CanSerializeTomlContainerProperties()
     {
