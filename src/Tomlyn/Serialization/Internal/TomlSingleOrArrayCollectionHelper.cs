@@ -169,7 +169,11 @@ internal sealed class TomlSingleOrArrayCollectionHelper
                 return (CollectionHandler?)Activator.CreateInstance(typeof(ListHandler<>).MakeGenericType(elementType));
             }
 
-            if (genericDefinition == typeof(HashSet<>) || genericDefinition == typeof(ISet<>))
+            if (genericDefinition == typeof(HashSet<>) || genericDefinition == typeof(ISet<>)
+#if NET5_0_OR_GREATER
+                || genericDefinition == typeof(IReadOnlySet<>)
+#endif
+               )
             {
                 return (CollectionHandler?)Activator.CreateInstance(typeof(HashSetHandler<>).MakeGenericType(elementType));
             }

@@ -1114,13 +1114,10 @@ public sealed class TomlParser
             var frameIndex = _containers.Count - 1;
             while (true)
             {
+                // Newlines are allowed around the entries of an inline table, but not between `=` and the value.
                 if (frame.InlineTableState != InlineTableState.ExpectValue)
                 {
                     SkipNewLines(LexerState.Key);
-                }
-                else
-                {
-                    SkipNewLines(LexerState.Value);
                 }
 
                 if (_token.Kind == TokenKind.Eof)
@@ -1158,7 +1155,7 @@ public sealed class TomlParser
 
                 if (frame.InlineTableState == InlineTableState.ExpectValue)
                 {
-                    if (_token.Kind == TokenKind.Comma || _token.Kind == TokenKind.CloseBrace || _token.Kind == TokenKind.Eof)
+                    if (_token.Kind == TokenKind.Comma || _token.Kind == TokenKind.CloseBrace || _token.Kind == TokenKind.NewLine || _token.Kind == TokenKind.Eof)
                     {
                         throw CreateException(CurrentSpan(), "Missing value after `=` in inline table.");
                     }

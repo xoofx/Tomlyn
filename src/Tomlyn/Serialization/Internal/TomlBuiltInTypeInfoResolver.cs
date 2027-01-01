@@ -117,7 +117,11 @@ internal static class TomlBuiltInTypeInfoResolver
                 return (TomlTypeInfo?)Activator.CreateInstance(typeInfoType, options);
             }
 
-            if (genericDefinition == typeof(ISet<>))
+            if (genericDefinition == typeof(ISet<>)
+#if NET5_0_OR_GREATER
+                || genericDefinition == typeof(IReadOnlySet<>)
+#endif
+               )
             {
                 var typeInfoType = typeof(TomlHashSetBackedEnumerableTypeInfo<,>).MakeGenericType(type, args[0]);
                 return (TomlTypeInfo?)Activator.CreateInstance(typeInfoType, options);

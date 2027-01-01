@@ -18,7 +18,7 @@ Tomlyn is a high-performance .NET [TOML](https://toml.io/en/) 1.1 parser, round-
 - **Flexible collection input**: opt a collection member into accepting either a single TOML value or an array via `[TomlSingleOrArray]`
 - **TOML formatting attributes**: opt members/types into table-array, inline-table, string, mapping-order, and dotted-key formatting policies
 - **Allocation-free parsing pipeline**: incremental `TomlLexer` → `TomlParser` with precise spans for errors
-- **Low-level access**: full lexer/parser API plus a lossless, trivia-preserving syntax tree (`SyntaxParser` → `DocumentSyntax`)
+- **Low-level access**: full lexer/parser API plus a lossless, trivia-preserving syntax tree (`SyntaxParser` → `DocumentSyntax`) with [per-element validation for arrays of tables](site/docs/low-level.md#parse-vs-parsestrict)
 - **Reflection control**: reflection-based POCO mapping is available, but can be disabled for NativeAOT via a feature switch / MSBuild property
 
 ## 📐 Requirements
@@ -47,6 +47,8 @@ var toml = TomlSerializer.Serialize(new { Name = "Ada", Age = 37 });
 // Deserialize
 var person = TomlSerializer.Deserialize<Person>(toml);
 ```
+
+When you deserialize into a `decimal` property, Tomlyn reads the digits directly from the TOML literal.
 
 ### Untyped model (`TomlTable`)
 
