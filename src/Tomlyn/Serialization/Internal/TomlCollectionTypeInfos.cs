@@ -5,6 +5,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Collections.ObjectModel;
 using System.Diagnostics.CodeAnalysis;
 using Tomlyn.Helpers;
 
@@ -588,6 +589,163 @@ internal sealed class TomlMutableCollectionTypeInfo<TCollection, TElement> : Tom
         }
 
         return (TElement)_elementTypeInfo!.ReadAsObject(reader)!;
+    }
+}
+
+/// <summary>Reads stacks, queues and read-only collections through the existing list metadata.</summary>
+internal sealed class TomlListConvertedTypeInfo<TCollection, TElement> : TomlTypeInfo<TCollection>
+    where TCollection : IEnumerable<TElement>
+{
+    private readonly TomlTypeInfo<List<TElement>> _listTypeInfo;
+
+    [RequiresUnreferencedCode("Use a source-generated TomlSerializerContext for reflection-free serialization.")]
+    [RequiresDynamicCode("Use a source-generated TomlSerializerContext for NativeAOT.")]
+    public TomlListConvertedTypeInfo(TomlSerializerOptions options) : this(new TomlListTypeInfo<TElement>(options))
+    {
+    }
+
+    internal TomlListConvertedTypeInfo(TomlTypeInfo<List<TElement>> listTypeInfo) : base(listTypeInfo.Options)
+    {
+        _listTypeInfo = listTypeInfo;
+    }
+
+    public override void Write(TomlWriter writer, TCollection value)
+    {
+        ArgumentGuard.ThrowIfNull(value, nameof(value));
+        var elements = new List<TElement>(value);
+        // Emit in push order so each later header can append without rebuilding the stack.
+        if (value is Stack<TElement>)
+        {
+            elements.Reverse();
+        }
+
+        _listTypeInfo.Write(writer, elements);
+    }
+
+    public override TCollection Read(TomlReader reader) => (TCollection)ReadInto(reader, null);
+
+    public override object ReadInto(TomlReader reader, object? existingValue)
+    {
+        ArgumentGuard.ThrowIfNull(reader, nameof(reader));
+        var isHeader = TomlTableHeaderExtensionHelper.IsTableHeaderExtension(reader);
+        var elements = reader.TokenType == TomlTokenType.StartTable
+            ? ReadLegacyEmptyTable(reader)
+            : _listTypeInfo.Read(reader)!;
+
+        if (typeof(TCollection) == typeof(Stack<TElement>))
+        {
+            var stack = existingValue as Stack<TElement> ?? new Stack<TElement>(elements.Count);
+            foreach (var item in elements)
+            {
+                stack.Push(item);
+            }
+
+            return stack;
+        }
+
+        if (typeof(TCollection) == typeof(Queue<TElement>))
+        {
+            var queue = existingValue as Queue<TElement> ?? new Queue<TElement>(elements.Count);
+            foreach (var item in elements)
+            {
+                queue.Enqueue(item);
+            }
+
+            if (isHeader)
+            {
+                reader.OperationState.HeaderElements[queue] = elements;
+            }
+
+            return queue;
+        }
+
+        var readOnly = elements.AsReadOnly();
+        if (isHeader)
+        {
+            reader.OperationState.HeaderElements[readOnly] = elements;
+        }
+
+        return readOnly;
+    }
+
+    internal override bool TryReadHeaderExtension(TomlReader reader, object existingValue, out object? value)
+    {
+        value = existingValue;
+        if (reader.TokenType == TomlTokenType.StartArray && existingValue is Stack<TElement> or Queue<TElement>)
+        {
+            ReadInto(reader, existingValue);
+            return true;
+        }
+
+        if (existingValue is Stack<TElement> { Count: > 0 } stack)
+        {
+            var top = new List<TElement> { stack.Peek() };
+            _listTypeInfo.TryReadHeaderExtension(reader, top, out _);
+            stack.Pop();
+            stack.Push(top[0]);
+            return true;
+        }
+
+        if (!reader.OperationState.HeaderElements.TryGetValue(existingValue, out var batch) ||
+            batch is not List<TElement> { Count: > 0 } elements)
+        {
+            return false;
+        }
+
+        // A read-only view reflects changes to its backing list. A queue can continue a
+        // mutable last element, but has no indexed setter for a replacement instance.
+        var last = elements[elements.Count - 1];
+        if (!_listTypeInfo.TryReadHeaderExtension(reader, elements, out _))
+        {
+            return false;
+        }
+
+        if (existingValue is Queue<TElement> && !ReferenceEquals(last, elements[elements.Count - 1]))
+        {
+            throw reader.CreateException("A reopened table cannot replace the last element of a queue.");
+        }
+
+        return true;
+    }
+
+    private static List<TElement> ReadLegacyEmptyTable(TomlReader reader)
+    {
+        // Older versions emitted Count and (on some runtimes) Capacity instead of the
+        // elements. Only empty collections can be recovered. Never allocate from Capacity.
+        var policy = reader.Options.PropertyNamingPolicy;
+        var comparison = reader.Options.PropertyNameCaseInsensitive ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        var count = policy?.ConvertName("Count") ?? "Count";
+        var capacity = policy?.ConvertName("Capacity") ?? "Capacity";
+        var sawCount = false;
+        var sawCapacity = false;
+        reader.Read();
+        while (reader.TokenType == TomlTokenType.PropertyName)
+        {
+            var key = reader.PropertyName;
+            reader.Read();
+            if (!sawCount && string.Equals(key, count, comparison) && reader.GetInt64() == 0)
+            {
+                sawCount = true;
+            }
+            else if (!sawCapacity && string.Equals(key, capacity, comparison) && reader.GetInt64() is >= 0 and <= int.MaxValue)
+            {
+                sawCapacity = true;
+            }
+            else
+            {
+                throw reader.CreateException("Only a legacy empty collection table with Count = 0 and optional Capacity can be read.");
+            }
+
+            reader.Read();
+        }
+
+        if (reader.TokenType != TomlTokenType.EndTable)
+        {
+            throw reader.CreateException("Expected the end of a legacy collection table.");
+        }
+
+        reader.Read();
+        return new List<TElement>();
     }
 }
 

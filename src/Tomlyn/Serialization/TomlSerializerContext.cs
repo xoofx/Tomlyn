@@ -562,7 +562,7 @@ public abstract partial class TomlSerializerContext : ITomlTypeInfoResolver
     }
 
     /// <summary>
-    /// Creates metadata for an enumerable interface type backed by <see cref="List{T}"/> using source-generated resolution for nested elements.
+    /// Creates metadata for sequences read through a <see cref="List{T}"/> using source-generated resolution for nested elements.
     /// </summary>
     /// <remarks>
     /// This method avoids reflection-based metadata resolution, making it compatible with trimming and NativeAOT.
@@ -571,6 +571,12 @@ public abstract partial class TomlSerializerContext : ITomlTypeInfoResolver
         where TEnumerable : IEnumerable<TElement>
     {
         ArgumentGuard.ThrowIfNull(context, nameof(context));
+        if (typeof(TEnumerable) == typeof(Stack<TElement>) || typeof(TEnumerable) == typeof(Queue<TElement>) ||
+            typeof(TEnumerable) == typeof(System.Collections.ObjectModel.ReadOnlyCollection<TElement>))
+        {
+            return new TomlListConvertedTypeInfo<TEnumerable, TElement>(CreateSourceGeneratedListTypeInfo<TElement>(context, options));
+        }
+
         return new TomlSourceGeneratedListBackedEnumerableTypeInfo<TEnumerable, TElement>(context, options);
     }
 

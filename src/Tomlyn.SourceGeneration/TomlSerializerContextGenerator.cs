@@ -672,7 +672,7 @@ public sealed class TomlSerializerContextGenerator : IIncrementalGenerator
                     .Append(enumerableElementType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat))
                     .AppendLine(">(this, options);");
             }
-            else if (kind == SequenceKind.ListBackedEnumerable)
+            else if (kind is SequenceKind.ListBackedEnumerable or SequenceKind.ListConverted)
             {
                 builder.Append("        return CreateSourceGeneratedListBackedEnumerableTypeInfo<")
                     .Append(typeName)
@@ -4674,6 +4674,7 @@ public sealed class TomlSerializerContextGenerator : IIncrementalGenerator
         ImmutableArray = 5,
         ImmutableList = 6,
         ImmutableHashSet = 7,
+        ListConverted = 8,
     }
 
     private static bool TryGetSequenceElementType(ITypeSymbol type, out ITypeSymbol elementType, out SequenceKind kind)
@@ -4698,6 +4699,16 @@ public sealed class TomlSerializerContextGenerator : IIncrementalGenerator
             {
                 elementType = named.TypeArguments[0];
                 kind = SequenceKind.List;
+                return true;
+            }
+
+            if (constructedFrom is
+                "global::System.Collections.Generic.Stack<T>" or
+                "global::System.Collections.Generic.Queue<T>" or
+                "global::System.Collections.ObjectModel.ReadOnlyCollection<T>")
+            {
+                elementType = named.TypeArguments[0];
+                kind = SequenceKind.ListConverted;
                 return true;
             }
 

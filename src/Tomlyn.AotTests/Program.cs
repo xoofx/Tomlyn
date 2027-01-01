@@ -110,6 +110,16 @@ enabled = true
 
     private static int Main()
     {
+        const string sequences = "stack = [1, 2]\nqueue = [3, 4]\nitems = [5]\n";
+        var info = AotTomlSerializerContext.Default.Sequences;
+        var collections = TomlSerializer.Deserialize(sequences, info);
+        if (collections?.Stack?.Peek() != 2 || collections.Queue?.Peek() != 3 ||
+            collections.Items?[0] != 5 || TomlSerializer.Serialize(collections, info) != sequences)
+        {
+            Console.Error.WriteLine("Collection round trip failed.");
+            return 1;
+        }
+
         RootConfig? model;
         try
         {
@@ -283,6 +293,15 @@ enabled = true
         public List<PlatformConfig> Platforms { get; set; } = new();
     }
 
+    internal sealed class Sequences
+    {
+        public Stack<int>? Stack { get; set; }
+
+        public Queue<int>? Queue { get; set; }
+
+        public System.Collections.ObjectModel.ReadOnlyCollection<int>? Items { get; set; }
+    }
+
     internal sealed class ServerConfig
     {
         public string Listen { get; set; } = string.Empty;
@@ -338,6 +357,7 @@ enabled = true
 [TomlSerializable(typeof(Program.InitTable))]
 [TomlSerializable(typeof(Program.RootConfig))]
 [TomlSerializable(typeof(TomlTable))]
+[TomlSerializable(typeof(Program.Sequences))]
 internal partial class AotTomlSerializerContext : TomlSerializerContext
 {
 }

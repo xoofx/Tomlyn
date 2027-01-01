@@ -6,6 +6,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Collections.ObjectModel;
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using Tomlyn.Helpers;
@@ -108,6 +109,12 @@ internal static class TomlBuiltInTypeInfoResolver
             if (genericDefinition == typeof(List<>))
             {
                 var typeInfoType = typeof(TomlListTypeInfo<>).MakeGenericType(args[0]);
+                return (TomlTypeInfo?)Activator.CreateInstance(typeInfoType, options);
+            }
+
+            if (genericDefinition == typeof(Stack<>) || genericDefinition == typeof(Queue<>) || genericDefinition == typeof(ReadOnlyCollection<>))
+            {
+                var typeInfoType = typeof(TomlListConvertedTypeInfo<,>).MakeGenericType(type, args[0]);
                 return (TomlTypeInfo?)Activator.CreateInstance(typeInfoType, options);
             }
 
