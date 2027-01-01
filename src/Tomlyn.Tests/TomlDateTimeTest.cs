@@ -111,6 +111,51 @@ public class TomlDateTimeTest
     }
 
     [Test]
+    [TestCase("0001-01-01T00:00:00+0100")]
+    [TestCase("0001-01-01T00:00:00 +01:00")]
+    [TestCase("9999-12-31T23:00:00-0200")]
+    [TestCase("9999-12-31T23:00:00 -02:00")]
+    public void NonRfc3339DateTimeOutsideRange_ReportsTomlError(string literal)
+    {
+        // These reach the DateTime.TryParse recovery path. The 0001 cases threw ArgumentOutOfRangeException
+        // east of UTC; the 9999 cases are the same instant overflow for time zones west of UTC.
+        var toml = $"value = {literal}\n";
+
+        Assert.That(SyntaxParser.Parse(toml).HasErrors, Is.True);
+        Assert.Throws<TomlException>(() => TomlSerializer.Deserialize<TomlTable>(toml));
+        Assert.That(TomlSerializer.TryDeserialize<TomlTable>(toml, out _), Is.False);
+    }
+
+    [TestCase(DateTimeKind.Local)]
+    [TestCase(DateTimeKind.Unspecified)]
+    [TestCase(DateTimeKind.Utc)]
+    public void ImplicitConversionFromDateTime_PreservesOffsetAndInstant(DateTimeKind kind)
+    {
+        var dateTime = new DateTime(2020, 1, 2, 3, 4, 5, kind);
+        var expected = new DateTimeOffset(dateTime);
+
+        TomlDateTime converted = dateTime;
+
+        Assert.That(converted.Kind, Is.EqualTo(TomlDateTimeKind.LocalDateTime));
+        Assert.That(converted.DateTime.Offset, Is.EqualTo(expected.Offset));
+        Assert.That(converted.DateTime.UtcDateTime, Is.EqualTo(expected.UtcDateTime));
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void ImplicitConversionFromDateTime_UsesZeroOffsetOnlyOnOverflow(bool maximum)
+    {
+        var dateTime = maximum ? DateTime.MaxValue : DateTime.MinValue;
+        var offset = TimeZoneInfo.Local.GetUtcOffset(dateTime);
+        var overflows = maximum ? offset < TimeSpan.Zero : offset > TimeSpan.Zero;
+
+        TomlDateTime converted = dateTime;
+
+        Assert.That(converted.DateTime.DateTime, Is.EqualTo(dateTime));
+        Assert.That(converted.DateTime.Offset, Is.EqualTo(overflows ? TimeSpan.Zero : offset));
+    }
+
+    [Test]
     public void SyntaxParser_KeepsFractionalSecondsBeyondTicksInSourceText()
     {
         const string toml = "a = 1979-05-27T00:32:00.123456789Z\nb = 1979-05-27 00:32:00.123456789\nc = 00:32:00.123456789\n";

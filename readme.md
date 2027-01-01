@@ -71,6 +71,8 @@ Console.WriteLine(global);
 Console.WriteLine(TomlSerializer.Serialize(model));
 ```
 
+The DOM represents [date/time values](site/docs/dom.md#datetime-values) with `TomlDateTime`, including local clock times at the limits of `DateTime`.
+
 POCO properties can also use `TomlObject` when a member should accept any TOML model container (`TomlTable`, `TomlArray`, or `TomlTableArray`). This works with both reflection-based serialization and source-generated `TomlSerializerContext` metadata.
 
 ### Options
