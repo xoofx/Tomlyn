@@ -954,15 +954,29 @@ public sealed class TomlSerializerContextGenerator : IIncrementalGenerator
         else if (poco.RequiresGeneratedObjectInitializer)
         {
             var bufferedConstructor = constructor ?? new PocoConstructor(null, ImmutableArray<PocoConstructorParameter>.Empty, null, setsRequiredMembers: false);
-            EmitPocoReadWithConstructor(builder, model, type, poco, bufferedConstructor, readReturnType, callsOnDeserializing, callsOnDeserialized, useObjectInitializerConstruction: true);
-            if (!poco.Members.Any(static member => member.IsInitOnly))
+            var hasInitOnly = poco.Members.Any(static member => member.IsInitOnly) || poco.ExtensionData?.IsInitOnly == true;
+            var canReopen = hasInitOnly && !callsOnDeserializing && !callsOnDeserialized && CanRebuildInitOnlyTable(type, poco);
+            EmitPocoReadWithConstructor(builder, model, type, poco, bufferedConstructor, readReturnType, callsOnDeserializing, callsOnDeserialized, useObjectInitializerConstruction: true, readsIntoExisting: canReopen);
+            if (!hasInitOnly)
             {
                 EmitPocoReadIntoExisting(builder, typeName, poco, callsOnDeserializing, callsOnDeserialized, model.Options);
+            }
+            else if (!canReopen)
+            {
+                builder.AppendLine();
+                builder.AppendLine("        public override object? ReadInto(TomlReader reader, object? existingValue)");
+                builder.AppendLine("        {");
+                builder.AppendLine("            if (IsTableHeaderExtension(reader, existingValue))");
+                builder.AppendLine("            {");
+                builder.Append("                throw reader.CreateException(\"Cannot reopen init-only table '").Append(EscapeStringLiteral(typeName)).AppendLine("' safely. Use auto-properties with an implicit constructor, or settable members.\");");
+                builder.AppendLine("            }");
+                builder.AppendLine("            return Read(reader);");
+                builder.AppendLine("        }");
             }
         }
         else if (constructor is { IsValid: true } ctor && !ctor.Parameters.IsDefaultOrEmpty)
         {
-            EmitPocoReadWithConstructor(builder, model, type, poco, ctor, readReturnType, callsOnDeserializing, callsOnDeserialized, useObjectInitializerConstruction: false);
+            EmitPocoReadWithConstructor(builder, model, type, poco, ctor, readReturnType, callsOnDeserializing, callsOnDeserialized, useObjectInitializerConstruction: false, readsIntoExisting: false);
             if (!poco.Members.Any(static member => member.IsInitOnly))
             {
                 EmitPocoReadIntoExisting(builder, typeName, poco, callsOnDeserializing, callsOnDeserialized, model.Options);
@@ -1131,6 +1145,48 @@ public sealed class TomlSerializerContextGenerator : IIncrementalGenerator
             : member.GetterAccessorName + "(" + instanceExpression + ")";
     }
 
+    // Rebuilding a table must not run a user constructor, accessor or initializer a second time.
+    // Require source we can inspect; a synthesized backing field alone doesn't prove an auto-property.
+    private static bool CanRebuildInitOnlyTable(ITypeSymbol type, PocoShape poco)
+    {
+        if (type is not INamedTypeSymbol { BaseType.SpecialType: SpecialType.System_Object } named ||
+            named.DeclaringSyntaxReferences.IsEmpty ||
+            !named.InstanceConstructors.Any(static ctor => ctor.IsImplicitlyDeclared && ctor.Parameters.IsEmpty) ||
+            poco.Members.Any(static member => !member.CanSet))
+        {
+            return false;
+        }
+
+        if (poco.ExtensionData is { } extension &&
+            (!extension.CanSet || extension.MemberType is not INamedTypeSymbol dictionary || !IsBuiltInDictionaryType(dictionary)))
+        {
+            return false;
+        }
+
+        foreach (var member in named.GetMembers())
+        {
+            if (member.IsStatic || member.IsImplicitlyDeclared)
+            {
+                continue;
+            }
+
+            if (member is IFieldSymbol or IEventSymbol)
+            {
+                return false;
+            }
+
+            if (member is IPropertySymbol &&
+                (member.DeclaringSyntaxReferences.Length != 1 ||
+                 member.DeclaringSyntaxReferences[0].GetSyntax() is not PropertyDeclarationSyntax { Initializer: null, AccessorList: { } accessors } ||
+                 accessors.Accessors.Any(static accessor => accessor.Body is not null || accessor.ExpressionBody is not null)))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     private static void EmitPocoReadWithConstructor(
         StringBuilder builder,
         ContextModel model,
@@ -1140,7 +1196,8 @@ public sealed class TomlSerializerContextGenerator : IIncrementalGenerator
         string readReturnType,
         bool callsOnDeserializing,
         bool callsOnDeserialized,
-        bool useObjectInitializerConstruction)
+        bool useObjectInitializerConstruction,
+        bool readsIntoExisting)
     {
         var typeName = type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
         var readNonNullableTypeName = typeName;
@@ -1162,10 +1219,28 @@ public sealed class TomlSerializerContextGenerator : IIncrementalGenerator
             return null;
         }
 
-        builder.Append("        public override ").Append(readReturnType).AppendLine(" Read(TomlReader reader)");
-        builder.AppendLine("        {");
+        if (readsIntoExisting)
+        {
+            builder.Append("        public override ").Append(readReturnType).AppendLine(" Read(TomlReader reader) => ReadCore(reader, null);");
+            builder.AppendLine();
+            builder.AppendLine("        public override object? ReadInto(TomlReader reader, object? existingValue)");
+            builder.Append("            => ReadCore(reader, IsTableHeaderExtension(reader, existingValue) ? existingValue as ").Append(typeName).AppendLine(" : null);");
+            builder.AppendLine();
+            builder.Append("        private ").Append(readReturnType).Append(" ReadCore(TomlReader reader, ").Append(readReturnType).AppendLine(" __existingValue)");
+            builder.AppendLine("        {");
+        }
+        else
+        {
+            builder.Append("        public override ").Append(readReturnType).AppendLine(" Read(TomlReader reader)");
+            builder.AppendLine("        {");
+        }
+
         builder.AppendLine("            if (reader.TokenType != TomlTokenType.StartTable) throw reader.CreateException($\"Expected {TomlTokenType.StartTable} token but was {reader.TokenType}.\");");
         builder.AppendLine("            var tableStartSpan = reader.CurrentSpan;");
+        if (readsIntoExisting)
+        {
+            builder.AppendLine("            var __isTableHeaderExtension = __existingValue is not null;");
+        }
 
         // Constructor argument locals.
         for (var i = 0; i < ctor.Parameters.Length; i++)
@@ -1225,6 +1300,11 @@ public sealed class TomlSerializerContextGenerator : IIncrementalGenerator
         else
         {
             builder.Append("            var seen = new bool[").Append(poco.Members.Length.ToString(CultureInfo.InvariantCulture)).AppendLine("];");
+        }
+
+        if (readsIntoExisting)
+        {
+            EmitBufferedValuesFromExistingInstance(builder, poco);
         }
 
         builder.AppendLine("            reader.Read();");
@@ -1335,7 +1415,7 @@ public sealed class TomlSerializerContextGenerator : IIncrementalGenerator
                 GetMemberMarkSeenStatement(i, useSeenMask),
                 readerIsOnPropertyName: false,
                 throwOnDuplicate,
-                continuesExistingInstance: false,
+                continuesExistingInstance: readsIntoExisting,
                 GetConstructorMemberContinuation(builder, member, existingExpression));
 
             if (!member.CanSet && !member.HasSingleOrArray)
@@ -1512,7 +1592,7 @@ public sealed class TomlSerializerContextGenerator : IIncrementalGenerator
                         GetMemberMarkSeenStatement(action.Index, useSeenMask),
                         readerIsOnPropertyName: true,
                         throwOnDuplicate,
-                        continuesExistingInstance: false,
+                        continuesExistingInstance: readsIntoExisting,
                         GetConstructorMemberContinuation(builder, member, existingExpression));
                     if (!member.CanSet && !member.HasSingleOrArray)
                     {
@@ -1597,12 +1677,13 @@ public sealed class TomlSerializerContextGenerator : IIncrementalGenerator
             }
         }
 
-        // Validate required members.
+        // Validate required members: the earlier definition of a reopened table already did.
+        var notTableHeaderExtension = readsIntoExisting ? "!__isTableHeaderExtension && " : string.Empty;
         if (hasRequiredMembers)
         {
             if (useSeenMask)
             {
-                builder.AppendLine("            if (requiredMask != 0 && (seenMask & requiredMask) != requiredMask)");
+                builder.Append("            if (").Append(notTableHeaderExtension).AppendLine("requiredMask != 0 && (seenMask & requiredMask) != requiredMask)");
                 builder.AppendLine("            {");
                 builder.AppendLine("                var span = endTableSpan ?? tableStartSpan;");
                 for (var i = 0; i < poco.Members.Length; i++)
@@ -1630,7 +1711,7 @@ public sealed class TomlSerializerContextGenerator : IIncrementalGenerator
             }
             else
             {
-                builder.AppendLine("            if (seen is not null)");
+                builder.Append("            if (").Append(notTableHeaderExtension).AppendLine("seen is not null)");
                 builder.AppendLine("            {");
                 builder.AppendLine("                var span = endTableSpan ?? tableStartSpan;");
                 for (var i = 0; i < poco.Members.Length; i++)
@@ -1836,6 +1917,42 @@ public sealed class TomlSerializerContextGenerator : IIncrementalGenerator
 
         builder.AppendLine("            return value;");
         builder.AppendLine("        }");
+    }
+
+    /// <summary>
+    /// Emits the copy of the members and the extension data of <c>__existingValue</c> into the locals buffered for the
+    /// object initializer, when a header reopens its table: the new instance then keeps what the earlier definition read.
+    /// </summary>
+    private static void EmitBufferedValuesFromExistingInstance(StringBuilder builder, PocoShape poco)
+    {
+        builder.AppendLine("            if (__existingValue is not null)");
+        builder.AppendLine("            {");
+        for (var i = 0; i < poco.Members.Length; i++)
+        {
+            var member = poco.Members[i];
+            if (!member.CanSet)
+            {
+                continue;
+            }
+
+            builder.Append("                __memberValue").Append(i.ToString(CultureInfo.InvariantCulture)).Append(" = ").Append(GetMemberReadExpression(member, "__existingValue")).AppendLine(";");
+            builder.Append("                __memberSeen").Append(i.ToString(CultureInfo.InvariantCulture)).AppendLine(" = true;");
+        }
+
+        if (poco.ExtensionData is { } extensionData)
+        {
+            builder.Append("                var __existingExtensionData = __existingValue.").Append(extensionData.MemberName).AppendLine(";");
+            builder.AppendLine("                if (__existingExtensionData is not null)");
+            builder.AppendLine("                {");
+            builder.AppendLine("                    __extensionData = new();");
+            builder.AppendLine("                    foreach (var __pair in __existingExtensionData)");
+            builder.AppendLine("                    {");
+            builder.AppendLine("                        __extensionData[__pair.Key] = __pair.Value;");
+            builder.AppendLine("                    }");
+            builder.AppendLine("                }");
+        }
+
+        builder.AppendLine("            }");
     }
 
     private static void EmitPocoReadIntoExisting(

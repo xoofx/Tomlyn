@@ -166,6 +166,14 @@ For source-generated scenarios, register converters via [`TomlSourceGenerationOp
 > Using `[TomlConverter]` or `[JsonConverter]` attributes with source generation will silently fall back to reflection.
 > Always register converters via `TomlSourceGenerationOptionsAttribute.Converters` for AOT safety.
 
+## Reopening init-only tables
+
+If a later header adds a subtable to a table or to the last element of an array of tables, the generated reader keeps values from the earlier definition. For example, `[item.details]` can follow `[[item]]` after an unrelated table without losing the item's name.
+
+For init-only models, the reader rebuilds a plain class or non-positional record from its previous values. Use auto-properties with accessible setters or init accessors, an implicit parameterless constructor, and no instance initializers, explicit fields, base classes or deserialization callbacks. Extension data can use an auto-property backed by a dictionary. The generator must be able to inspect the model's source.
+
+If the reader cannot safely reconstruct an init-only model, reopening it throws `TomlException` instead of replaying user code or losing earlier data. Keep that table's headers together or use settable members. Ordinary reads do not require reconstruction.
+
 ## Reflection control
 
 Reflection fallback can be disabled globally before first serializer use:
