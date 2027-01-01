@@ -839,6 +839,10 @@ namespace Tomlyn.Parsing
                 // lt1 = 07:32:00
                 // lt2 = 00:32:00.999999
 
+                // The digits read so far are in the buffer without their underscores, which only numbers can have.
+                var digitCount = _textBuilder.Length - (hasLeadingSign ? 1 : 0);
+                var hasUnderscore = _position.Offset - positionFirstDigit.Offset != digitCount;
+
                 // Parse the date/time
                 while (CharHelper.IsDateTime(_c))
                 {
@@ -867,6 +871,11 @@ namespace Tomlyn.Parsing
                     AddError($"Invalid prefix `{signPrefix!.Value}` for the following offset/local date/time `{dateTimeAsString}`", start, end);
                     // Still try to recover
                     dateTimeAsString = dateTimeAsString.Substring(1);
+                }
+
+                if (hasUnderscore)
+                {
+                    AddError($"Invalid underscore `_` in the offset/local date/time `{dateTimeAsString}`", start, end);
                 }
 
                 TomlDateTime datetime;
