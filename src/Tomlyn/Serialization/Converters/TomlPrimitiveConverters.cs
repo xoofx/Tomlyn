@@ -4,6 +4,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using Tomlyn.Model;
 using Tomlyn.Serialization.Internal;
@@ -948,12 +949,17 @@ internal sealed class TomlUntypedObjectConverter : TomlConverter
         };
     }
 
-    public override void Write(TomlWriter writer, object? value)
+    private static void EnsureNotNull([NotNull] object? value)
     {
         if (value is null)
         {
             throw new TomlException("TOML does not support null values.");
         }
+    }
+
+    public override void Write(TomlWriter writer, object? value)
+    {
+        EnsureNotNull(value);
 
         var options = writer.Options;
         var runtimeType = value.GetType();
@@ -1414,8 +1420,9 @@ internal sealed class TomlUntypedObjectConverter : TomlConverter
         return array;
     }
 
-    private static void WriteTable(TomlWriter writer, TomlTable table)
+    internal static void WriteTable(TomlWriter writer, TomlTable table)
     {
+        EnsureNotNull(table);
         if (table.Kind == ObjectKind.InlineTable)
         {
             writer.WriteStartInlineTable();
@@ -1447,8 +1454,9 @@ internal sealed class TomlUntypedObjectConverter : TomlConverter
         }
     }
 
-    private static void WriteArray(TomlWriter writer, TomlArray array)
+    internal static void WriteArray(TomlWriter writer, TomlArray array)
     {
+        EnsureNotNull(array);
         writer.WriteStartArray();
         foreach (var item in array)
         {
@@ -1458,8 +1466,9 @@ internal sealed class TomlUntypedObjectConverter : TomlConverter
         writer.WriteEndArray();
     }
 
-    private static void WriteTableArray(TomlWriter writer, TomlTableArray array)
+    internal static void WriteTableArray(TomlWriter writer, TomlTableArray array)
     {
+        EnsureNotNull(array);
         writer.WriteStartTableArray();
         foreach (var item in array)
         {
@@ -1479,9 +1488,10 @@ internal sealed class TomlTomlTableConverter : TomlConverter<TomlTable>
         return TomlUntypedObjectConverter.ReadTable(reader);
     }
 
+    // Instance.Write would recurse here: a source-generated context resolves TomlTable to this converter.
     public override void Write(TomlWriter writer, TomlTable value)
     {
-        TomlUntypedObjectConverter.Instance.Write(writer, value);
+        TomlUntypedObjectConverter.WriteTable(writer, value);
     }
 }
 
@@ -1516,7 +1526,7 @@ internal sealed class TomlTomlArrayConverter : TomlConverter<TomlArray>
 
     public override void Write(TomlWriter writer, TomlArray value)
     {
-        TomlUntypedObjectConverter.Instance.Write(writer, value);
+        TomlUntypedObjectConverter.WriteArray(writer, value);
     }
 }
 
@@ -1549,7 +1559,7 @@ internal sealed class TomlTomlTableArrayConverter : TomlConverter<TomlTableArray
 
     public override void Write(TomlWriter writer, TomlTableArray value)
     {
-        TomlUntypedObjectConverter.Instance.Write(writer, value);
+        TomlUntypedObjectConverter.WriteTableArray(writer, value);
     }
 }
 
