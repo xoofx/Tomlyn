@@ -88,6 +88,8 @@ public sealed class Toml11ParsingTests
     [TestCase("a = \"x\\ y\"")]
     [TestCase("\"x\\\ny\" = 1")]
     [TestCase("a = \"\"\"x\\ y\"\"\"")]
+    [TestCase("a = \"\"\"x\\ \ry\"\"\"")]
+    [TestCase("a = \"\"\"x\\\n\ry\"\"\"")]
     [TestCase("a = \"\"\"x\\\ty\"\"\"")]
     public void BasicString_BackslashBeforeWhitespace_IsRejectedWithoutLineContinuation(string toml)
     {

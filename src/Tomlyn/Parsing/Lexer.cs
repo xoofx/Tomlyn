@@ -1527,7 +1527,13 @@ namespace Tomlyn.Parsing
                             break;
                         }
 
-                        skippedNewLine |= CharHelper.IsNewLine(c);
+                        // Leave a bare CR for the string loop to diagnose; it cannot continue a line.
+                        if (c == '\r' && PeekChar() != '\n')
+                        {
+                            return true;
+                        }
+
+                        skippedNewLine |= c == '\n';
                         end = _position;
                         NextChar();
                     }
