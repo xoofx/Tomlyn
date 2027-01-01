@@ -126,17 +126,33 @@ public class TomlDateTimeTest
         Assert.That(TomlSerializer.TryDeserialize<TomlTable>(toml, out _), Is.False);
     }
 
-    [Test]
-    public void ImplicitConversionFromDateTime_MatchesConstructor()
+    [TestCase(DateTimeKind.Local)]
+    [TestCase(DateTimeKind.Unspecified)]
+    [TestCase(DateTimeKind.Utc)]
+    public void ImplicitConversionFromDateTime_PreservesOffsetAndInstant(DateTimeKind kind)
     {
-        foreach (var dateTime in new[] { DateTime.MinValue, DateTime.MaxValue, new DateTime(2020, 1, 2, 3, 4, 5, DateTimeKind.Local) })
-        {
-            TomlDateTime converted = dateTime;
+        var dateTime = new DateTime(2020, 1, 2, 3, 4, 5, kind);
+        var expected = new DateTimeOffset(dateTime);
 
-            Assert.That(converted, Is.EqualTo(new TomlDateTime(dateTime)));
-            Assert.That(converted.DateTime.Offset, Is.EqualTo(TimeSpan.Zero));
-            Assert.That(converted.DateTime.DateTime, Is.EqualTo(DateTime.SpecifyKind(dateTime, DateTimeKind.Unspecified)));
-        }
+        TomlDateTime converted = dateTime;
+
+        Assert.That(converted.Kind, Is.EqualTo(TomlDateTimeKind.LocalDateTime));
+        Assert.That(converted.DateTime.Offset, Is.EqualTo(expected.Offset));
+        Assert.That(converted.DateTime.UtcDateTime, Is.EqualTo(expected.UtcDateTime));
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void ImplicitConversionFromDateTime_UsesZeroOffsetOnlyOnOverflow(bool maximum)
+    {
+        var dateTime = maximum ? DateTime.MaxValue : DateTime.MinValue;
+        var offset = TimeZoneInfo.Local.GetUtcOffset(dateTime);
+        var overflows = maximum ? offset < TimeSpan.Zero : offset > TimeSpan.Zero;
+
+        TomlDateTime converted = dateTime;
+
+        Assert.That(converted.DateTime.DateTime, Is.EqualTo(dateTime));
+        Assert.That(converted.DateTime.Offset, Is.EqualTo(overflows ? TimeSpan.Zero : offset));
     }
 
     [Test]

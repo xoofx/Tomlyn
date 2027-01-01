@@ -234,11 +234,19 @@ public record struct TomlDateTime(DateTimeOffset DateTime, int SecondPrecision, 
     }
 
     /// <summary>
-    /// Converts a datetime to TomlDateTime.
+    /// Converts a <see cref="System.DateTime"/> to a local TOML date-time, retaining the
+    /// <see cref="DateTimeOffset"/> conversion's offset unless it would put UTC outside the supported range.
     /// </summary>
     public static implicit operator TomlDateTime(DateTime dateTime)
     {
-        // Same as the DateTime constructor: a local date-time has no offset, so the machine one is not applied.
-        return new TomlDateTime(dateTime);
+        try
+        {
+            return new TomlDateTime(dateTime, 0, TomlDateTimeKind.LocalDateTime);
+        }
+        catch (ArgumentOutOfRangeException) when (dateTime.Year is 1 or 9999)
+        {
+            // TOML local date-times have no offset. Keep the clock even if the instant cannot be represented.
+            return new TomlDateTime(dateTime);
+        }
     }
 }
