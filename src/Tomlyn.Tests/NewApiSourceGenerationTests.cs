@@ -286,6 +286,10 @@ public sealed class GeneratedCollectionsPayload
     public ISet<string>? Tags { get; set; }
 
     public HashSet<int>? Values { get; set; }
+
+#if NET
+    public IReadOnlySet<int>? ReadOnly { get; set; }
+#endif
 }
 
 public sealed class GeneratedNullablePayload
@@ -338,6 +342,15 @@ public sealed class GeneratedEnumAndObjectPayload
 public sealed class GeneratedTomlObjectPayload
 {
     public TomlObject? Node { get; set; }
+}
+
+public sealed class GeneratedTomlContainersPayload
+{
+    public TomlTable? Table { get; set; }
+
+    public TomlArray? Array { get; set; }
+
+    public TomlTableArray? Tables { get; set; }
 }
 
 public sealed class GeneratedStringEnumPayload
@@ -537,11 +550,20 @@ internal partial class TestTomlSerializerContextIncludedPrivateProperty : TomlSe
 [TomlSerializable(typeof(GeneratedEnumAndObjectPayload))]
 internal partial class TestTomlSerializerContextEnumsAndObjects : TomlSerializerContext
 {
+    public TestTomlSerializerContextEnumsAndObjects(TomlConverter converter)
+        : base(new TomlSerializerOptions { Converters = [converter] })
+    {
+    }
 }
 
 [TomlSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
 [TomlSerializable(typeof(GeneratedTomlObjectPayload))]
 internal partial class TestTomlSerializerContextTomlObject : TomlSerializerContext
+{
+}
+
+[TomlSerializable(typeof(GeneratedTomlContainersPayload))]
+internal partial class TestTomlSerializerContextTomlContainers : TomlSerializerContext
 {
 }
 
@@ -1277,6 +1299,7 @@ public class NewApiSourceGenerationTests
             ids = [1, 2, 1]
             tags = ["x", "y", "x"]
             values = [10, 20, 10]
+            readOnly = [3, 4, 3]
             """;
 
         var payload = TomlSerializer.Deserialize(toml, context.GeneratedCollectionsPayload);
@@ -1293,6 +1316,9 @@ public class NewApiSourceGenerationTests
         Assert.That(payload.Tags!, Has.Count.EqualTo(2));
         Assert.That(payload.Values, Is.Not.Null);
         Assert.That(payload.Values!, Has.Count.EqualTo(2));
+#if NET
+        Assert.That(payload.ReadOnly, Is.EquivalentTo(new[] { 3, 4 }));
+#endif
 
         var roundtripToml = TomlSerializer.Serialize(payload, context.GeneratedCollectionsPayload);
         var roundtrip = TomlSerializer.Deserialize(roundtripToml, context.GeneratedCollectionsPayload);
@@ -1305,6 +1331,9 @@ public class NewApiSourceGenerationTests
         Assert.That(roundtrip.Tags!.SetEquals(payload.Tags!), Is.True);
         Assert.That(roundtrip.Values, Is.Not.Null);
         Assert.That(roundtrip.Values!.SetEquals(payload.Values!), Is.True);
+#if NET
+        Assert.That(roundtrip.ReadOnly, Is.EquivalentTo(payload.ReadOnly!));
+#endif
     }
 
     [Test]
@@ -1401,6 +1430,56 @@ public class NewApiSourceGenerationTests
     }
 
     [Test]
+    public void GeneratedContext_PlainObject_ThrowsLikeReflection()
+    {
+        var payload = new GeneratedEnumAndObjectPayload { Value = new object() };
+        var context = new TestTomlSerializerContextEnumsAndObjects(new BoundedObjectConverter(handleObject: false));
+
+        var reflection = Assert.Throws<TomlException>(() => TomlSerializer.Serialize(payload));
+        var generated = Assert.Throws<TomlException>(() => TomlSerializer.Serialize(payload, context.GeneratedEnumAndObjectPayload));
+
+        Assert.That(reflection!.Message, Does.Contain("An untyped System.Object instance cannot be represented as TOML"));
+        Assert.That(generated!.Message, Is.EqualTo(reflection.Message));
+    }
+
+    [Test]
+    public void GeneratedContext_PlainObject_UsesCustomConverter()
+    {
+        var payload = new GeneratedEnumAndObjectPayload { Value = new object() };
+        var context = new TestTomlSerializerContextEnumsAndObjects(new BoundedObjectConverter(handleObject: true));
+
+        var toml = TomlSerializer.Serialize(payload, context.GeneratedEnumAndObjectPayload);
+
+        Assert.That(toml, Does.Contain("value = \"custom\""));
+    }
+
+    private sealed class BoundedObjectConverter(bool handleObject) : TomlConverter
+    {
+        private bool _seenObject;
+
+        public override bool CanConvert(Type typeToConvert)
+        {
+            if (typeToConvert != typeof(object))
+            {
+                return false;
+            }
+
+            // Stop recursive dispatch before it can overflow the test host's stack.
+            if (_seenObject)
+            {
+                throw new InvalidOperationException("Re-entered the untyped object converter.");
+            }
+
+            _seenObject = true;
+            return handleObject;
+        }
+
+        public override object? Read(TomlReader reader, Type typeToConvert) => throw new NotSupportedException();
+
+        public override void Write(TomlWriter writer, object? value) => writer.WriteStringValue("custom");
+    }
+
+    [Test]
     public void GeneratedContext_CanHandleTomlObjectProperties()
     {
         var context = TestTomlSerializerContextTomlObject.Default;
@@ -1423,6 +1502,30 @@ public class NewApiSourceGenerationTests
         Assert.That(roundtrip, Is.Not.Null);
         Assert.That(roundtrip!.Node, Is.InstanceOf<TomlArray>());
         Assert.That((TomlArray)roundtrip.Node!, Is.EqualTo(new TomlArray { "x", 2L }));
+    }
+
+    [TestCase(typeof(TomlTable))]
+    [TestCase(typeof(TomlArray))]
+    [TestCase(typeof(TomlTableArray))]
+    public void Serialize_NullTomlContainer_ThrowsTomlException(Type type)
+    {
+        Assert.Throws<TomlException>(() => TomlSerializer.Serialize((object?)null, type));
+        Assert.Throws<TomlException>(() => TomlSerializer.Serialize((object?)null, type, TestTomlSerializerContextTomlContainers.Default));
+    }
+
+    [Test]
+    public void GeneratedContext_CanSerializeTomlContainerProperties()
+    {
+        var payload = new GeneratedTomlContainersPayload
+        {
+            Table = new TomlTable { ["nested"] = new TomlTable { ["answer"] = 42L } },
+            Array = new TomlArray { "x", 2L },
+            Tables = new TomlTableArray { new TomlTable { ["name"] = "a" } },
+        };
+
+        var toml = TomlSerializer.Serialize(payload, TestTomlSerializerContextTomlContainers.Default.GeneratedTomlContainersPayload);
+
+        Assert.That(toml, Is.EqualTo(TomlSerializer.Serialize(payload)));
     }
 
     [Test]

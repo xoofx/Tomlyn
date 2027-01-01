@@ -114,7 +114,7 @@ var toml = TomlSerializer.Serialize(config, options);
 | [`NewLine`](xref:Tomlyn.TomlSerializerOptions.NewLine) | [`TomlNewLineKind`](xref:Tomlyn.TomlNewLineKind) | `Lf` | Line ending style (`Lf` or `CrLf`). |
 | [`MappingOrder`](xref:Tomlyn.TomlSerializerOptions.MappingOrder) | [`TomlMappingOrderPolicy`](xref:Tomlyn.TomlMappingOrderPolicy) | `Declaration` | Property ordering within tables. |
 | [`DuplicateKeyHandling`](xref:Tomlyn.TomlSerializerOptions.DuplicateKeyHandling) | [`TomlDuplicateKeyHandling`](xref:Tomlyn.TomlDuplicateKeyHandling) | `Error` | Behavior when a key is set twice or a table is defined more than once: `Error` throws, as TOML requires; `LastWins` keeps the last value of a key and merges the definitions of a table. |
-| [`DottedKeyHandling`](xref:Tomlyn.TomlSerializerOptions.DottedKeyHandling) | [`TomlDottedKeyHandling`](xref:Tomlyn.TomlDottedKeyHandling) | `Literal` | How dotted keys are emitted (`Literal` or `Expand`). |
+| [`DottedKeyHandling`](xref:Tomlyn.TomlSerializerOptions.DottedKeyHandling) | [`TomlDottedKeyHandling`](xref:Tomlyn.TomlDottedKeyHandling) | `Literal` | How dotted keys are emitted (`Literal` or `Expand`). `Expand` throws when one key would replace the value of another. |
 | [`RootValueHandling`](xref:Tomlyn.TomlSerializerOptions.RootValueHandling) | [`TomlRootValueHandling`](xref:Tomlyn.TomlRootValueHandling) | `Error` | Behavior for root-level non-table values. |
 | [`RootValueKeyName`](xref:Tomlyn.TomlSerializerOptions.RootValueKeyName) | `string` | `"value"` | Key name used when `RootValueHandling` is `WrapInRootKey`. |
 | [`InlineTablePolicy`](xref:Tomlyn.TomlSerializerOptions.InlineTablePolicy) | [`TomlInlineTablePolicy`](xref:Tomlyn.TomlInlineTablePolicy) | `Never` | When to emit inline tables (`Never`, `WhenSmall`, `Always`). |
@@ -317,7 +317,7 @@ public sealed class Config
 | [`TomlInlineTableAttribute`](xref:Tomlyn.Serialization.TomlInlineTableAttribute) | Property/field | Overrides [`InlineTablePolicy`](xref:Tomlyn.TomlSerializerOptions.InlineTablePolicy) for that property value only. Nested members use their own attributes or global options. |
 | [`TomlStringStyleAttribute`](xref:Tomlyn.Serialization.TomlStringStyleAttribute) | String property/field | Overrides string style for that string value. `PreferLiteralWhenNoEscapes` and `AllowHexEscapes` use [`TomlBooleanPreference.Unspecified`](xref:Tomlyn.Serialization.TomlBooleanPreference.Unspecified) by default, so omitted preferences fall back to global [`StringStylePreferences`](xref:Tomlyn.TomlSerializerOptions.StringStylePreferences). |
 | [`TomlMappingOrderAttribute`](xref:Tomlyn.Serialization.TomlMappingOrderAttribute) | Class/struct | Overrides member ordering for that type. |
-| [`TomlDottedKeyHandlingAttribute`](xref:Tomlyn.Serialization.TomlDottedKeyHandlingAttribute) | Class/struct | Overrides dotted-key handling for member names declared on that type. Dictionary keys written by dictionary members still use dictionary/global handling. |
+| [`TomlDottedKeyHandlingAttribute`](xref:Tomlyn.Serialization.TomlDottedKeyHandlingAttribute) | Class/struct | Overrides dotted-key handling for member names declared on that type. Dictionary and extension-data keys still use the global handling. If a member expands `a.b`, a literal extension key `a.c` stays literal, but `a` throws a `TomlException` rather than replacing the expanded table. |
 
 ### Mapping order
 
@@ -363,6 +363,9 @@ Use [`TomlStringStyleAttribute`](xref:Tomlyn.Serialization.TomlStringStyleAttrib
 | Text | `char`, `string` |
 | Date/time | `DateTime`, `DateTimeOffset`, `DateOnly`, `TimeOnly`, [`TomlDateTime`](xref:Tomlyn.TomlDateTime) |
 | Other | `Guid`, `TimeSpan`, `Uri`, `Version` |
+
+When the target type is `decimal`, Tomlyn parses floating-point literals directly as decimals.
+For example, `price = 12345678901234.56` retains both fractional digits. Writing a `decimal` still goes through `double`, so high-precision values can lose digits during serialization.
 
 ### Collections
 

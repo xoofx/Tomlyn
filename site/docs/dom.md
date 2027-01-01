@@ -142,7 +142,7 @@ using Tomlyn;
 var odt = new TomlDateTime(new DateTimeOffset(2023, 7, 15, 12, 0, 0, TimeSpan.FromHours(2)), 0, TomlDateTimeKind.OffsetDateTimeByNumber);
 
 // Local date-time (no timezone)
-var ldt = new TomlDateTime(new DateTime(2023, 7, 15, 12, 0, 0), 0, TomlDateTimeKind.LocalDateTime);
+var ldt = new TomlDateTime(new DateTime(2023, 7, 15, 12, 0, 0));
 
 // Local date
 var ld = new TomlDateTime(2023, 7, 15);
@@ -150,6 +150,8 @@ var ld = new TomlDateTime(2023, 7, 15);
 // Local time
 var lt = new TomlDateTime(new DateTimeOffset(1, 1, 1, 12, 30, 0, TimeSpan.Zero), 0, TomlDateTimeKind.LocalTime);
 ```
+
+The `TomlDateTime(DateTime)` constructor stores the clock time with a zero offset. For compatibility, implicit conversion from `DateTime` keeps the offset from .NET's `DateTimeOffset` conversion. If that offset would move the UTC instant outside years 1–9999, the conversion instead stores the same clock time with a zero offset. Neither form writes an offset for a TOML local date-time.
 
 [`TomlDateTimeKind`](xref:Tomlyn.TomlDateTimeKind) values:
 
