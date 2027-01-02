@@ -1021,6 +1021,11 @@ internal static class TomlReflectionTypeInfoResolver
             }
 
             var endTableSpan = reader.CurrentSpan;
+            if (propertiesMetadata is not null && reader.CurrentLeadingTrivia is { Length: > 0 } trailingTrivia)
+            {
+                propertiesMetadata.TrailingTrivia = new List<TomlSyntaxTriviaMetadata>(trailingTrivia);
+            }
+
             reader.Read(); // consume EndTable
 
             if (_hasRequiredMembers && !isHeaderExtension)
@@ -1429,6 +1434,11 @@ internal static class TomlReflectionTypeInfoResolver
             }
 
             var endTableSpan = reader.CurrentSpan;
+            if (propertiesMetadata is not null && reader.CurrentLeadingTrivia is { Length: > 0 } trailingTrivia)
+            {
+                propertiesMetadata.TrailingTrivia = new List<TomlSyntaxTriviaMetadata>(trailingTrivia);
+            }
+
             reader.Read(); // consume EndTable
 
             if (reader.OperationState.Diagnostics is { Count: > 0 } diagnostics)

@@ -223,6 +223,71 @@ public class NewApiMetadataStoreRoundtripTests
         Assert.That(toml, Is.EqualTo(DocumentWithBlankLines));
     }
 
+    [TestCase("Name = \"app\"\n# End comment\n")]
+    [TestCase("Name = \"app\" # Name comment\n\n# End comment\n\n  # Last comment\n\n")]
+    [TestCase("[Server]\n# End comment\n")]
+    [TestCase("[Server] # Server comment\nPort = 8080\n# Host = \"localhost\"\n")]
+    [TestCase("[[Products]]\n# End comment\n")]
+    [TestCase("[[Products]]\nName = \"Hammer\"\n\n[[Products]]\n# End comment\n")]
+    [TestCase("# Only a comment\n")]
+    public void MetadataStore_DeserializeThenSerialize_PreservesCommentsAtEndOfDocument(string input)
+    {
+        var options = new TomlSerializerOptions { MetadataStore = new TomlMetadataStore() };
+
+        var table = TomlSerializer.Deserialize<Tomlyn.Model.TomlTable>(input, options)!;
+        Assert.That(TomlSerializer.Serialize(table, options), Is.EqualTo(input));
+    }
+
+    [TestCase("Name = \"app\"\n# End comment\n")]
+    [TestCase("[Server]\nHost = \"localhost\"\nPort = 8080\n\n# End comment\n")]
+    [TestCase("[[Products]]\nName = \"Hammer\"\nSku = 1\n\n[[Products]]\nName = \"Nail\"\nSku = 2\n# End comment\n")]
+    [TestCase("# Only a comment\n")]
+    public void MetadataStore_DeserializeThenSerialize_Poco_PreservesCommentsAtEndOfDocument(string input)
+    {
+        var options = new TomlSerializerOptions { MetadataStore = new TomlMetadataStore() };
+
+        var config = TomlSerializer.Deserialize<Config>(input, options)!;
+
+        Assert.That(TomlSerializer.Serialize(config, options), Is.EqualTo(input));
+    }
+
+    [TestCase("\n")]
+    [TestCase("\r\n")]
+    public void MetadataStore_DeserializeThenSerialize_EndsLastCommentWithConfiguredNewLine(string inputNewLine)
+    {
+        var options = new TomlSerializerOptions { MetadataStore = new TomlMetadataStore(), NewLine = TomlNewLineKind.CrLf };
+
+        var table = TomlSerializer.Deserialize<Tomlyn.Model.TomlTable>($"a = 1{inputNewLine}# One{inputNewLine}# Two", options)!;
+        var toml = TomlSerializer.Serialize(table, options);
+
+        Assert.That(toml, Is.EqualTo("a = 1\r\n# One\r\n# Two\r\n"));
+    }
+
+    [Test]
+    public void MetadataStore_TableAddedToDocument_KeepsCommentsAtEndOfDocument()
+    {
+        var options = new TomlSerializerOptions { MetadataStore = new TomlMetadataStore() };
+
+        var table = TomlSerializer.Deserialize<Tomlyn.Model.TomlTable>("a = 1\n# End comment\n", options)!;
+        table["t"] = TomlSerializer.Deserialize<Tomlyn.Model.TomlTable>("b = 2\n# End of another document\n", options)!;
+        var toml = TomlSerializer.Serialize(table, options);
+
+        Assert.That(toml, Is.EqualTo("a = 1\n[t]\nb = 2\n# End comment\n"));
+    }
+
+    private sealed record Immutable(string Name);
+
+    [Test]
+    public void MetadataStore_DeserializeThenSerialize_Constructor_PreservesCommentsAtEndOfDocument()
+    {
+        const string input = "Name = \"app\"\n# End comment\n";
+        var options = new TomlSerializerOptions { MetadataStore = new TomlMetadataStore() };
+
+        var value = TomlSerializer.Deserialize<Immutable>(input, options)!;
+
+        Assert.That(TomlSerializer.Serialize(value, options), Is.EqualTo(input));
+    }
+
     [Test]
     public void MetadataStore_DeserializeThenSerialize_WithoutMetadataStore_DoesNotWriteBlankLines()
     {

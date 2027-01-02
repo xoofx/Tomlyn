@@ -782,7 +782,13 @@ public sealed class TomlParser
                         if (!_pendingDocumentEndRootTableClosed)
                         {
                             _pendingDocumentEndRootTableClosed = true;
-                            SetPendingEvent(new TomlParseEvent(TomlParseEventKind.EndTable, span: CurrentSpan(), propertyName: null, stringValue: null, data: 0));
+
+                            // No key or header follows to take the comments and blank lines at the end of the document:
+                            // they go to the end of the root table.
+                            var leadingTrivia = ExtractPendingTrivia();
+                            SetPendingEvent(
+                                new TomlParseEvent(TomlParseEventKind.EndTable, span: CurrentSpan(), propertyName: null, stringValue: null, data: 0),
+                                leadingTrivia: leadingTrivia);
                             return true;
                         }
 

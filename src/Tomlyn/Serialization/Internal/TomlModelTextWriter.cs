@@ -23,6 +23,7 @@ internal static class TomlModelTextWriter
         var state = new State(writer, options);
         var path = new List<string>();
         state.WriteTableBody(root, path, headerKind: HeaderKind.None, headerMetadata: null, depth: 1);
+        state.WriteDocumentTrailingTrivia(root.PropertiesMetadata);
     }
 
     private enum HeaderKind
@@ -1120,6 +1121,21 @@ internal static class TomlModelTextWriter
             }
 
             WriteTrivia(propertyMetadata.TrailingTriviaAfterEndOfLine);
+        }
+
+        public void WriteDocumentTrailingTrivia(TomlPropertiesMetadata? metadata)
+        {
+            if (metadata?.TrailingTrivia is not { Count: > 0 } trivias)
+            {
+                return;
+            }
+
+            WriteTrivia(trivias);
+            if (trivias[trivias.Count - 1].Kind != TokenKind.NewLine)
+            {
+                // The parsed document ended without a newline: end the last line like any other line.
+                WriteNewLine();
+            }
         }
 
         private void WriteTrivia(List<TomlSyntaxTriviaMetadata> trivias)
