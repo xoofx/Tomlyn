@@ -297,9 +297,13 @@ public sealed class TomlParser
 
     internal TomlSyntaxTriviaMetadata[]? CurrentTrailingTrivia => _core.TrailingTrivia;
 
+    internal int ContainerDepth => _core.ContainerDepth;
+
     private interface IParserCore
     {
         bool MoveNext(out TomlParseEvent parseEvent);
+
+        int ContainerDepth { get; }
 
         ReadOnlySpan<char> GetSpan(TomlSourceSpan span);
 
@@ -455,6 +459,8 @@ public sealed class TomlParser
         public string? GetText(TomlSourceSpan span) => _lexer.GetString(span.Offset, span.Length);
 
         public ReadOnlySpan<char> GetSpan(TomlSourceSpan span) => _lexer.GetSpanUnchecked(span.Offset, span.Length);
+
+        public int ContainerDepth => _containers.Count;
 
         public TomlSyntaxTriviaMetadata[]? LeadingTrivia => _leadingTrivia;
 
@@ -782,13 +788,7 @@ public sealed class TomlParser
                         if (!_pendingDocumentEndRootTableClosed)
                         {
                             _pendingDocumentEndRootTableClosed = true;
-
-                            // No key or header follows to take the comments and blank lines at the end of the document:
-                            // they go to the end of the root table.
-                            var leadingTrivia = ExtractPendingTrivia();
-                            SetPendingEvent(
-                                new TomlParseEvent(TomlParseEventKind.EndTable, span: CurrentSpan(), propertyName: null, stringValue: null, data: 0),
-                                leadingTrivia: leadingTrivia);
+                            SetPendingEvent(new TomlParseEvent(TomlParseEventKind.EndTable, span: CurrentSpan(), propertyName: null, stringValue: null, data: 0));
                             return true;
                         }
 
@@ -799,7 +799,10 @@ public sealed class TomlParser
                         if (!_pendingDocumentEndDocumentClosed)
                         {
                             _pendingDocumentEndDocumentClosed = true;
-                            SetPendingEvent(new TomlParseEvent(TomlParseEventKind.EndDocument, span: null, propertyName: null, stringValue: null, data: 0));
+                            // No key or header follows to take the last comments and blank lines.
+                            SetPendingEvent(
+                                new TomlParseEvent(TomlParseEventKind.EndDocument, span: null, propertyName: null, stringValue: null, data: 0),
+                                leadingTrivia: ExtractPendingTrivia());
                             _pendingOperation = PendingOperationKind.None;
                             _state = DocumentState.Ended;
                             return true;
@@ -1066,9 +1069,7 @@ public sealed class TomlParser
                 {
                     if (_token.Kind == TokenKind.CloseBracket)
                     {
-                        Consume(TokenKind.CloseBracket, DetermineLexerStateAfterContainerClose());
-                        _containers.RemoveAt(_containers.Count - 1);
-                        SetPendingEvent(new TomlParseEvent(TomlParseEventKind.EndArray, span: CurrentSpan(), propertyName: null, stringValue: null, data: 0));
+                        CloseContainer(TokenKind.CloseBracket);
                         return true;
                     }
 
@@ -1092,9 +1093,7 @@ public sealed class TomlParser
                     SkipNewLines(LexerState.Value);
                     if (_token.Kind == TokenKind.CloseBracket)
                     {
-                        Consume(TokenKind.CloseBracket, DetermineLexerStateAfterContainerClose());
-                        _containers.RemoveAt(_containers.Count - 1);
-                        SetPendingEvent(new TomlParseEvent(TomlParseEventKind.EndArray, span: CurrentSpan(), propertyName: null, stringValue: null, data: 0));
+                        CloseContainer(TokenKind.CloseBracket);
                         return true;
                     }
 
@@ -1105,9 +1104,7 @@ public sealed class TomlParser
 
                 if (_token.Kind == TokenKind.CloseBracket)
                 {
-                    Consume(TokenKind.CloseBracket, DetermineLexerStateAfterContainerClose());
-                    _containers.RemoveAt(_containers.Count - 1);
-                    SetPendingEvent(new TomlParseEvent(TomlParseEventKind.EndArray, span: CurrentSpan(), propertyName: null, stringValue: null, data: 0));
+                    CloseContainer(TokenKind.CloseBracket);
                     return true;
                 }
 
@@ -1142,9 +1139,7 @@ public sealed class TomlParser
                             return true;
                         }
 
-                        Consume(TokenKind.CloseBrace, DetermineLexerStateAfterContainerClose());
-                        _containers.RemoveAt(_containers.Count - 1);
-                        SetPendingEvent(new TomlParseEvent(TomlParseEventKind.EndTable, span: CurrentSpan(), propertyName: null, stringValue: null, data: 0));
+                        CloseContainer(TokenKind.CloseBrace);
                         return true;
                     }
 
@@ -1191,6 +1186,20 @@ public sealed class TomlParser
 
                 throw CreateException(CurrentSpan(), $"Expected `,` or `}}` while parsing inline table but was `{ToPrintable(_token)}`.");
             }
+        }
+
+        private void CloseContainer(TokenKind closingToken)
+        {
+            // Separate comments inside the value from a comment on its closing line. Neither
+            // belongs to the next key or to the end of the document.
+            var endsStatement = _containers.Count == 1;
+            var innerTrivia = endsStatement ? ExtractPendingTrivia() : null;
+            Consume(closingToken, DetermineLexerStateAfterContainerClose());
+            _containers.RemoveAt(_containers.Count - 1);
+
+            var kind = closingToken == TokenKind.CloseBracket ? TomlParseEventKind.EndArray : TomlParseEventKind.EndTable;
+            SetPendingEvent(new TomlParseEvent(kind, span: CurrentSpan(), propertyName: null, stringValue: null, data: 0),
+                leadingTrivia: innerTrivia, trailingTrivia: endsStatement ? ExtractPendingTrivia() : null);
         }
 
         private LexerState DetermineLexerStateAfterContainerClose()

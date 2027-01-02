@@ -40,6 +40,7 @@ public sealed class TomlReader
     private TomlSyntaxTriviaMetadata[]? _currentLeadingTrivia;
     private TomlSyntaxTriviaMetadata[]? _currentTrailingTrivia;
     private TomlTokenType _tokenType;
+    private TomlPropertyMetadata? _containerProperty;
 
     private TomlReader(TomlParser parser, TomlSerializerOptions options, TomlSerializationOperationState operationState)
     {
@@ -200,6 +201,15 @@ public sealed class TomlReader
 
     internal TomlSyntaxTriviaMetadata[]? CurrentTrailingTrivia => _currentTrailingTrivia;
 
+    internal void TrackContainerTrivia(TomlPropertyMetadata property)
+    {
+        // A container's trailing comment isn't known until its closing bracket is read.
+        if (_tokenType is (TomlTokenType.StartArray or TomlTokenType.StartTable) && _currentSpan is not null && _parser?.ContainerDepth == 1)
+        {
+            _containerProperty = property;
+        }
+    }
+
     internal TokenKind CurrentStringTokenKind => _currentStringTokenKind;
 
     /// <summary>
@@ -322,6 +332,21 @@ public sealed class TomlReader
                 break;
             default:
                 throw CreateException($"Unsupported TOML parse event `{parseEvent.Kind}`.");
+        }
+
+        if (_containerProperty is not null && _tokenType is (TomlTokenType.EndTable or TomlTokenType.EndArray) && _parser.ContainerDepth == 0)
+        {
+            if (_currentLeadingTrivia is { Length: > 0 })
+            {
+                _containerProperty.TrailingTriviaAfterEndOfLine = new List<TomlSyntaxTriviaMetadata>(_currentLeadingTrivia);
+            }
+
+            if (_currentTrailingTrivia is { Length: > 0 })
+            {
+                _containerProperty.TrailingTrivia = new List<TomlSyntaxTriviaMetadata>(_currentTrailingTrivia);
+            }
+
+            _containerProperty = null;
         }
 
         return true;

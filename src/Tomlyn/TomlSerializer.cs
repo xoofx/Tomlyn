@@ -3,11 +3,13 @@
 // See license.txt file in the project root for full license information.
 
 using System;
+using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.IO;
 using System.Text;
 using Tomlyn.Helpers;
+using Tomlyn.Model;
 using Tomlyn.Serialization;
 using Tomlyn.Serialization.Internal;
 
@@ -772,6 +774,22 @@ public static class TomlSerializer
         }
 
         ThrowIfDiagnostics(reader.OperationState);
+
+        // Document trivia belongs to the root instance, independent of how its members were read.
+        if (reader.TokenType == TomlTokenType.EndDocument && reader.CurrentLeadingTrivia is { Length: > 0 } trivia &&
+            typeInfo.Options.MetadataStore is { } store && value is not null && !value.GetType().IsValueType)
+        {
+            var trailingTrivia = new List<TomlSyntaxTriviaMetadata>(trivia);
+            if (store.TryGetProperties(value, out var metadata) && metadata is not null)
+            {
+                metadata.TrailingTrivia = trailingTrivia;
+            }
+            else
+            {
+                store.SetProperties(value, new TomlPropertiesMetadata { TrailingTrivia = trailingTrivia });
+            }
+        }
+
         return value;
     }
 
@@ -814,13 +832,13 @@ public static class TomlSerializer
             tomlWriter.WritePropertyNameLiteral(options.RootValueKeyName);
             typeInfo.Write(tomlWriter, value);
             tomlWriter.WriteEndTable();
+            tomlWriter.WriteEndDocument();
         }
         else
         {
             typeInfo.Write(tomlWriter, value);
+            tomlWriter.WriteEndDocument(value);
         }
-
-        tomlWriter.WriteEndDocument();
     }
 
     [RequiresUnreferencedCode(ReflectionBasedSerializationMessage)]

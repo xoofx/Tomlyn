@@ -957,7 +957,7 @@ internal static class TomlReflectionTypeInfoResolver
                 var nameSpan = reader.CurrentSpan;
                 var name = reader.PropertyName!;
                 reader.Read(); // value
-                CapturePropertyMetadata(propertiesMetadata, name, nameSpan, leadingTrivia, reader.CurrentTrailingTrivia, GetDisplayKind(reader));
+                CapturePropertyMetadata(reader, propertiesMetadata, name, nameSpan, leadingTrivia, reader.CurrentTrailingTrivia, GetDisplayKind(reader));
 
                 if (_indexByName.TryGetValue(name, out var memberIndex))
                 {
@@ -1021,11 +1021,6 @@ internal static class TomlReflectionTypeInfoResolver
             }
 
             var endTableSpan = reader.CurrentSpan;
-            if (propertiesMetadata is not null && reader.CurrentLeadingTrivia is { Length: > 0 } trailingTrivia)
-            {
-                propertiesMetadata.TrailingTrivia = new List<TomlSyntaxTriviaMetadata>(trailingTrivia);
-            }
-
             reader.Read(); // consume EndTable
 
             if (_hasRequiredMembers && !isHeaderExtension)
@@ -1296,7 +1291,7 @@ internal static class TomlReflectionTypeInfoResolver
                 var nameSpan = reader.CurrentSpan;
                 var name = reader.PropertyName!;
                 reader.Read(); // value
-                CapturePropertyMetadata(propertiesMetadata, name, nameSpan, leadingTrivia, reader.CurrentTrailingTrivia, GetDisplayKind(reader));
+                CapturePropertyMetadata(reader, propertiesMetadata, name, nameSpan, leadingTrivia, reader.CurrentTrailingTrivia, GetDisplayKind(reader));
 
                 if (_indexByName.TryGetValue(name, out var ignoredMemberIndex) && _members[ignoredMemberIndex].IgnoreOnRead)
                 {
@@ -1434,11 +1429,6 @@ internal static class TomlReflectionTypeInfoResolver
             }
 
             var endTableSpan = reader.CurrentSpan;
-            if (propertiesMetadata is not null && reader.CurrentLeadingTrivia is { Length: > 0 } trailingTrivia)
-            {
-                propertiesMetadata.TrailingTrivia = new List<TomlSyntaxTriviaMetadata>(trailingTrivia);
-            }
-
             reader.Read(); // consume EndTable
 
             if (reader.OperationState.Diagnostics is { Count: > 0 } diagnostics)
@@ -1621,6 +1611,7 @@ internal static class TomlReflectionTypeInfoResolver
         }
 
         private static void CapturePropertyMetadata(
+            TomlReader reader,
             TomlPropertiesMetadata? propertiesMetadata,
             string name,
             TomlSourceSpan? span,
@@ -1663,6 +1654,7 @@ internal static class TomlReflectionTypeInfoResolver
                 propertyMetadata.TrailingTrivia = new List<TomlSyntaxTriviaMetadata>(trailingTrivia!);
             }
 
+            reader.TrackContainerTrivia(propertyMetadata);
             propertiesMetadata.SetProperty(name, propertyMetadata);
         }
 

@@ -14,7 +14,7 @@ namespace Tomlyn.Serialization.Internal;
 
 internal static class TomlModelTextWriter
 {
-    public static void WriteDocument(TextWriter writer, TomlTable root, TomlSerializerOptions options)
+    public static void WriteDocument(TextWriter writer, TomlTable root, TomlSerializerOptions options, TomlPropertiesMetadata? documentMetadata = null)
     {
         ArgumentGuard.ThrowIfNull(writer, nameof(writer));
         ArgumentGuard.ThrowIfNull(root, nameof(root));
@@ -23,7 +23,7 @@ internal static class TomlModelTextWriter
         var state = new State(writer, options);
         var path = new List<string>();
         state.WriteTableBody(root, path, headerKind: HeaderKind.None, headerMetadata: null, depth: 1);
-        state.WriteDocumentTrailingTrivia(root.PropertiesMetadata);
+        state.WriteDocumentTrailingTrivia(documentMetadata);
     }
 
     private enum HeaderKind
