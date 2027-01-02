@@ -1260,7 +1260,7 @@ internal sealed class TomlUntypedObjectConverter : TomlConverter
             }
         }
 
-        return CapturePropertyMetadata(propertiesMetadata, name, nameSpan, leadingTrivia, trailingTrivia, GetDisplayKind(reader));
+        return CapturePropertyMetadata(reader, propertiesMetadata, name, nameSpan, leadingTrivia, trailingTrivia, GetDisplayKind(reader));
     }
 
     private static SourceSpan ToSourceSpan(TomlSourceSpan span) => new(
@@ -1269,6 +1269,7 @@ internal sealed class TomlUntypedObjectConverter : TomlConverter
         new TextPosition(span.End.Offset, span.End.Line, span.End.Column));
 
     private static bool CapturePropertyMetadata(
+        TomlReader reader,
         TomlPropertiesMetadata propertiesMetadata,
         string name,
         TomlSourceSpan? span,
@@ -1303,6 +1304,7 @@ internal sealed class TomlUntypedObjectConverter : TomlConverter
             propertyMetadata.TrailingTrivia = new List<TomlSyntaxTriviaMetadata>(trailingTrivia!);
         }
 
+        reader.TrackContainerTrivia(propertyMetadata);
         propertiesMetadata.SetProperty(name, propertyMetadata);
         return true;
     }

@@ -105,7 +105,9 @@ public sealed class TomlWriter
     /// <summary>
     /// Writes the end of a TOML document.
     /// </summary>
-    public void WriteEndDocument()
+    public void WriteEndDocument() => WriteEndDocument(null);
+
+    internal void WriteEndDocument(object? rootInstance)
     {
         if (!_documentStarted)
         {
@@ -132,7 +134,15 @@ public sealed class TomlWriter
             throw new TomlException($"The root value must be a TOML table, but was `{_root.GetType().FullName}`.");
         }
 
-        TomlModelTextWriter.WriteDocument(Writer, rootTable, Options);
+        // Generated models may have formatting metadata on the output table, but their
+        // document comments are stored on the original instance.
+        var metadata = rootTable.PropertiesMetadata;
+        if (metadata?.TrailingTrivia is null && rootInstance is not null && Options.MetadataStore is { } store)
+        {
+            store.TryGetProperties(rootInstance, out metadata);
+        }
+
+        TomlModelTextWriter.WriteDocument(Writer, rootTable, Options, metadata);
         _documentEnded = true;
     }
 

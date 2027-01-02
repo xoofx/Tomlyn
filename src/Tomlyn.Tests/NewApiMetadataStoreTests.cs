@@ -1,6 +1,7 @@
 using NUnit.Framework;
 using Tomlyn.Model;
 using Tomlyn.Serialization;
+using Tomlyn.Syntax;
 
 namespace Tomlyn.Tests;
 
@@ -25,6 +26,27 @@ public sealed class NewApiMetadataStoreTests
 
         store.SetProperties(instance, metadata: null);
         Assert.That(store.TryGetProperties(instance, out _), Is.False);
+    }
+
+    [Test]
+    public void Deserialize_TomlTable_CapturesCommentsAtEndOfDocument()
+    {
+        var store = new TomlMetadataStore();
+        var options = new TomlSerializerOptions { MetadataStore = store };
+
+        var table = TomlSerializer.Deserialize<TomlTable>("[t]\na = 1\n# End\n", options)!;
+
+        Assert.That(store.TryGetProperties(table, out var properties), Is.True);
+        Assert.That(properties!.TrailingTrivia, Is.EqualTo(new[]
+        {
+            new TomlSyntaxTriviaMetadata(TokenKind.Comment, "# End"),
+            new TomlSyntaxTriviaMetadata(TokenKind.NewLine, "\n"),
+        }));
+        Assert.That(store.TryGetProperties(table["t"], out var nested), Is.True);
+        Assert.That(nested!.TrailingTrivia, Is.Null);
+
+        properties.Clear();
+        Assert.That(properties.TrailingTrivia, Is.Null);
     }
 
     [Test]

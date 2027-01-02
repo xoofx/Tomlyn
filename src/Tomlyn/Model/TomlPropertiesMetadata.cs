@@ -27,11 +27,18 @@ public class TomlPropertiesMetadata
     }
 
     /// <summary>
-    /// Clears all property metadata.
+    /// Gets or sets the comments and blank lines at the end of the document, or null if there are none.
+    /// </summary>
+    /// <remarks>Only used for the root object of a document.</remarks>
+    public List<TomlSyntaxTriviaMetadata>? TrailingTrivia { get; set; }
+
+    /// <summary>
+    /// Clears all property metadata and the trailing trivia.
     /// </summary>
     public void Clear()
     {
         _properties.Clear();
+        TrailingTrivia = null;
     }
 
     /// <summary>
